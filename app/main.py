@@ -35,6 +35,10 @@ async def lifespan(app: FastAPI):
             finally:
                 db.close()
             logger.info("Seeded demo data: {} recon records", len(ids))
+    if settings.identity_warm_memory_on_startup:
+        from app.services.worker_resolve import warm_identity_memory_from_db
+
+        warm_identity_memory_from_db()
     yield
 
 

@@ -12,13 +12,18 @@
 from __future__ import annotations
 
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
+from typing import Iterator
 
 from loguru import logger
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.db.session import SessionLocal
+from app.models.identity import UserIdentityMap
 from app.services import identity as identity_svc
 
 
@@ -50,6 +55,69 @@ def _memory_set(worker_no: str, worker_id: str) -> None:
     _MEMORY[key] = (str(worker_id).strip(), time.monotonic() + ttl)
 
 
+@contextmanager
+def _identity_db(db: Session | None) -> Iterator[tuple[Session, bool]]:
+    """复用调用方 Session；未传入时自动打开并提交/关闭。"""
+    own = db is None
+    session = SessionLocal() if own else db
+    try:
+        yield session, own
+        if own:
+            session.commit()
+    except Exception:
+        if own:
+            session.rollback()
+        raise
+    finally:
+        if own:
+            session.close()
+
+
+def _persist_worker_link(
+    session: Session,
+    *,
+    worker_no: str,
+    worker_id: str,
+    employee_name: str | None,
+    own_session: bool,
+) -> None:
+    identity_svc.upsert_worker_portal_link(
+        session,
+        worker_no=worker_no,
+        portal_worker_id=worker_id,
+        employee_name=employee_name,
+    )
+    if not own_session:
+        session.commit()
+
+
+def warm_identity_memory_from_db() -> int:
+    """启动时从 user_identity_map 加载工号↔worker_id 到内存，减少重启后首次反查。"""
+    session = SessionLocal()
+    count = 0
+    try:
+        att_rows = session.execute(
+            select(UserIdentityMap.user_uid, UserIdentityMap.external_id).where(
+                UserIdentityMap.source_system == "ATTENDANCE"
+            )
+        ).all()
+        for user_uid, worker_no in att_rows:
+            wid = session.execute(
+                select(UserIdentityMap.external_id).where(
+                    UserIdentityMap.user_uid == user_uid,
+                    UserIdentityMap.source_system == "PORTAL",
+                )
+            ).scalar_one_or_none()
+            if wid:
+                _memory_set(str(worker_no), str(wid))
+                count += 1
+    finally:
+        session.close()
+    if count:
+        logger.info("Loaded {} worker_no→worker_id bindings from DB", count)
+    return count
+
+
 def resolve_portal_worker_id(
     worker_no: str,
     *,
@@ -58,7 +126,7 @@ def resolve_portal_worker_id(
     db: Session | None = None,
     employee_name: str | None = None,
 ) -> WorkerResolveResult:
-    """解析门户 worker_id；db 可选，提供则读写身份映射表。"""
+    """解析门户 worker_id；映射始终读写本地 user_identity_map。"""
     no = (worker_no or "").strip().upper()
     if not no:
         return WorkerResolveResult(None, "miss", "")
@@ -67,38 +135,40 @@ def resolve_portal_worker_id(
     if cached:
         return WorkerResolveResult(cached, "memory", no)
 
-    if db is not None:
-        from_db = identity_svc.lookup_portal_worker_id_by_worker_no(db, no)
+    with _identity_db(db) as (session, own):
+        from_db = identity_svc.lookup_portal_worker_id_by_worker_no(session, no)
         if from_db:
             _memory_set(no, from_db)
             logger.debug("worker_id {} from identity db (worker_no={})", from_db, no)
             return WorkerResolveResult(from_db, "db", no)
 
-    settings = get_settings()
-    if settings.portal_provider.lower() != "otws" or not settings.otws_bearer_token:
-        return WorkerResolveResult(None, "miss", no)
+        settings = get_settings()
+        if settings.portal_provider.lower() != "otws" or not settings.otws_bearer_token:
+            return WorkerResolveResult(None, "miss", no)
 
-    from app.adapters.otws_client import OtwsClient, OtwsClientError
+        from app.adapters.otws_client import OtwsClient, OtwsClientError
 
-    try:
-        wid = OtwsClient().resolve_worker_id(
-            no, start_date=start_date, end_date=end_date
+        try:
+            wid = OtwsClient().resolve_worker_id(
+                no, start_date=start_date, end_date=end_date
+            )
+        except OtwsClientError as exc:
+            logger.warning("OTWS resolve failed for {}: {}", no, exc)
+            return WorkerResolveResult(None, "miss", no)
+
+        if not wid:
+            return WorkerResolveResult(None, "miss", no)
+
+        _memory_set(no, wid)
+        _persist_worker_link(
+            session,
+            worker_no=no,
+            worker_id=wid,
+            employee_name=employee_name,
+            own_session=own,
         )
-    except OtwsClientError as exc:
-        logger.warning("OTWS resolve failed for {}: {}", no, exc)
-        return WorkerResolveResult(None, "miss", no)
-
-    if not wid:
-        return WorkerResolveResult(None, "miss", no)
-
-    _memory_set(no, wid)
-    if db is not None:
-        identity_svc.upsert_worker_portal_link(
-            db, worker_no=no, portal_worker_id=wid, employee_name=employee_name
-        )
-        db.commit()
-    logger.info("worker_id {} resolved via API for worker_no={}", wid, no)
-    return WorkerResolveResult(wid, "api", no)
+        logger.info("worker_id {} resolved via API for worker_no={} (saved to DB)", wid, no)
+        return WorkerResolveResult(wid, "api", no)
 
 
 def remember_worker_id(
@@ -108,14 +178,17 @@ def remember_worker_id(
     db: Session | None = None,
     employee_name: str | None = None,
 ) -> None:
-    """门户/对比已拿到 worker_id 时写缓存（如 shift 列表命中）。"""
+    """门户/对比已拿到 worker_id 时写内存并持久化到 user_identity_map。"""
     no = (worker_no or "").strip().upper()
     wid = str(worker_id or "").strip()
     if not no or not wid:
         return
     _memory_set(no, wid)
-    if db is not None:
-        identity_svc.upsert_worker_portal_link(
-            db, worker_no=no, portal_worker_id=wid, employee_name=employee_name
+    with _identity_db(db) as (session, own):
+        _persist_worker_link(
+            session,
+            worker_no=no,
+            worker_id=wid,
+            employee_name=employee_name,
+            own_session=own,
         )
-        db.commit()

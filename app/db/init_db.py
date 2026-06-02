@@ -11,6 +11,7 @@ from app.models import (  # noqa: F401 — register tables
     UserIdentityMap,
     VendorMaster,
     VendorUserBinding,
+    OtwsOptionsCache,
 )
 
 

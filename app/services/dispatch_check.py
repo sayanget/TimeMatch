@@ -7,6 +7,7 @@ from typing import Any
 
 from app.adapters.otws_client import OtwsClient, OtwsClientError
 from app.config import get_settings
+from app.services.dispatch_save import extract_day_save_fields, extract_worker_save_defaults
 
 
 def parse_disp_day_detail(
@@ -20,6 +21,7 @@ def parse_disp_day_detail(
             "dispatched": False,
             "dispatch_flag": False,
             "label": "未派遣",
+            "save_fields": {},
         }
 
     flag = bool(detail.get("is_dispatch_flag"))
@@ -69,6 +71,7 @@ def parse_disp_day_detail(
         "invalid_date": detail.get("invalid_date"),
         "disp_date_str": detail.get("disp_date_str"),
         "use_status": detail.get("use_status"),
+        "save_fields": extract_day_save_fields(detail),
     }
 
 
@@ -99,6 +102,7 @@ def parse_disp_worker_row(row: dict[str, Any]) -> dict[str, Any]:
         "service_provider_code": row.get("service_provider_code"),
         "warehouse_code": row.get("warehouse_code"),
         "warehouse_name": row.get("warehouse_name"),
+        "save_defaults": extract_worker_save_defaults(row),
         "by_date": by_date,
     }
 

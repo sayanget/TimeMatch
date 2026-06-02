@@ -322,58 +322,68 @@ class OtwsClient:
         end_date: date,
         max_pages: int | None = None,
     ) -> str | None:
-        """在派遣 pageList 中按工号反查 worker_id（优先 supplier_employee_number 服务端筛选）。"""
+        """在派遣 pageList 中按工号反查 worker_id。"""
         target = worker_no.strip().upper()
         if not target:
             return None
 
         settings = get_settings()
-        # 带工号筛选时通常 1 页即可；全量扫描才用 otws_resolve_max_pages
-        default_pages = 1 if settings.otws_dispatch_resolve_use_worker_no_filter else settings.otws_resolve_max_pages
-        page_cap = max(1, max_pages if max_pages is not None else default_pages)
-        page_size = settings.otws_page_size
-        total: int | None = None
-        page_num = 1
-        while page_num <= page_cap:
-            payload = self.fetch_tmp_worker_disp_page(
-                start_date=start_date,
-                end_date=end_date,
-                worker_id_set=[],
-                page_num=page_num,
-                page_size=page_size,
-                supplier_employee_number=target if settings.otws_dispatch_resolve_use_worker_no_filter else "",
-            )
-            data = payload.get("data") or {}
-            batch = data.get("list") or []
-            for row in batch:
-                if not isinstance(row, dict):
-                    continue
-                row_no = str(row.get("worker_no", "")).strip().upper()
-                supplier_no = str(row.get("supplier_employee_number", "")).strip().upper()
-                if row_no == target or supplier_no == target:
-                    wid = str(row.get("worker_id", "")).strip()
-                    logger.info(
-                        "OTWS dispatch resolved worker_no {} -> worker_id {}",
-                        worker_no,
-                        wid,
-                    )
-                    return wid or None
-            if total is None:
-                try:
-                    total = int(data.get("total") or 0)
-                except (TypeError, ValueError):
-                    total = 0
-            if page_num * page_size >= total or len(batch) < page_size:
-                break
-            page_num += 1
+        page_cap = max(1, max_pages if max_pages is not None else settings.otws_resolve_max_pages)
 
-        logger.warning(
-            "OTWS dispatch: worker_no {} not found in {}..{}",
-            worker_no,
-            start_date,
-            end_date,
-        )
-        return None
+        def _scan(*, supplier_filter: str, pages: int) -> str | None:
+            page_size = settings.otws_page_size
+            total: int | None = None
+            page_num = 1
+            while page_num <= pages:
+                payload = self.fetch_tmp_worker_disp_page(
+                    start_date=start_date,
+                    end_date=end_date,
+                    worker_id_set=[],
+                    page_num=page_num,
+                    page_size=page_size,
+                    supplier_employee_number=supplier_filter,
+                )
+                data = payload.get("data") or {}
+                batch = data.get("list") or []
+                for row in batch:
+                    if not isinstance(row, dict):
+                        continue
+                    row_no = str(row.get("worker_no", "")).strip().upper()
+                    supplier_no = str(row.get("supplier_employee_number", "")).strip().upper()
+                    if row_no == target or supplier_no == target:
+                        wid = str(row.get("worker_id", "")).strip()
+                        logger.info(
+                            "OTWS dispatch resolved worker_no {} -> worker_id {} (filter={})",
+                            worker_no,
+                            wid,
+                            supplier_filter or "-",
+                        )
+                        return wid or None
+                if total is None:
+                    try:
+                        total = int(data.get("total") or 0)
+                    except (TypeError, ValueError):
+                        total = 0
+                if page_num * page_size >= total or len(batch) < page_size:
+                    break
+                page_num += 1
+            return None
+
+        # supplier_employee_number 筛选仅适用于供应商编号；工号 WE* 需回退按 worker_no 扫描
+        if settings.otws_dispatch_resolve_use_worker_no_filter:
+            wid = _scan(supplier_filter=target, pages=1)
+            if wid:
+                return wid
+
+        wid = _scan(supplier_filter="", pages=page_cap)
+        if not wid:
+            logger.warning(
+                "OTWS dispatch: worker_no {} not found in {}..{}",
+                worker_no,
+                start_date,
+                end_date,
+            )
+        return wid
 
     def resolve_worker_id(
         self,
@@ -655,6 +665,150 @@ class OtwsClient:
             )
         return payload
 
+    def _post_dispatch_index_api(
+        self,
+        path: str,
+        body: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """POST 临时工派遣页相关 API（统一 Referer）。"""
+        if not self.bearer_token:
+            raise OtwsClientError("OTWS_BEARER_TOKEN is not configured")
+        url = f"{self.base_url}{path}"
+        payload = self._post_json(
+            url,
+            body=body or {},
+            headers=self._headers_for_path("/employee/temporaryWorkerDispatch/index"),
+        )
+        code = payload.get("code")
+        if code not in (0, "0", None):
+            raise OtwsClientError(
+                f"OTWS API error ({code}): {payload.get('message') or 'unknown'}"
+            )
+        return payload
+
+    def fetch_user_warehouse_codes(self, **filters: Any) -> dict[str, Any]:
+        """POST /api/v2/user/get_warehouse_code — 当前用户可见仓库。"""
+        return self._post_dispatch_index_api("/api/v2/user/get_warehouse_code", dict(filters))
+
+    def fetch_user_wp_codes(self, **filters: Any) -> dict[str, Any]:
+        """POST /api/v2/user/get_wp_code — 工作点（可按 parent_org_id / warehouse_code 筛选）。"""
+        return self._post_dispatch_index_api("/api/v2/user/get_wp_code", dict(filters))
+
+    def fetch_user_work_groups(self, **filters: Any) -> dict[str, Any]:
+        """POST /api/v2/user/get_work_group — 工作组（可按 parent_org_id / wp_code 筛选）。"""
+        return self._post_dispatch_index_api("/api/v2/user/get_work_group", dict(filters))
+
+    def fetch_service_provider_labels(self) -> dict[str, Any]:
+        """POST /api/v2/serviceProvider/queryServiceProviderLabel — 劳务公司下拉。"""
+        return self._post_dispatch_index_api("/api/v2/serviceProvider/queryServiceProviderLabel")
+
+    def fetch_service_provider_page(
+        self,
+        *,
+        page_num: int = 1,
+        page_size: int = 200,
+    ) -> list[dict[str, Any]]:
+        """POST /api/v2/serviceProvider/pageList — 劳务公司分页（兜底）。"""
+        payload = self._post_dispatch_index_api(
+            "/api/v2/serviceProvider/pageList",
+            {"page_num": page_num, "page_size": page_size, "data": {}},
+        )
+        data = payload.get("data") or {}
+        batch = data.get("list") if isinstance(data, dict) else None
+        if not isinstance(batch, list):
+            return []
+        return [r for r in batch if isinstance(r, dict)]
+
+    def fetch_work_shift_list_new(self, *, warehouse_code: str = "") -> list[dict[str, Any]]:
+        """POST /api/v2/work_shift/listNew — 班次列表。"""
+        body: dict[str, Any] = {}
+        if warehouse_code:
+            body["warehouse_code"] = warehouse_code
+        payload = self._post_dispatch_index_api("/api/v2/work_shift/listNew", body)
+        data = payload.get("data")
+        if not isinstance(data, list):
+            return []
+        return [r for r in data if isinstance(r, dict)]
+
+    def fetch_work_shift_list_shift(
+        self,
+        *,
+        org_id: str = "",
+        warehouse_code: str = "",
+        wp_code: str = "",
+    ) -> list[dict[str, Any]]:
+        """POST /api/v2/work_shift/listShift — 按工作点 org_id 过滤班次（OTWS 门户级联）。"""
+        body: dict[str, Any] = {}
+        if org_id:
+            body["org_id"] = org_id
+        if warehouse_code:
+            body["warehouse_code"] = warehouse_code
+        if wp_code:
+            body["wp_code"] = wp_code
+        payload = self._post_dispatch_index_api("/api/v2/work_shift/listShift", body)
+        data = payload.get("data")
+        if not isinstance(data, list):
+            return []
+        return [r for r in data if isinstance(r, dict)]
+
+    def fetch_attend_scheme_list(self) -> list[dict[str, Any]]:
+        """POST /api/v2/attend_scheme/list — 考勤方案。"""
+        payload = self._post_dispatch_index_api("/api/v2/attend_scheme/list")
+        data = payload.get("data")
+        if not isinstance(data, list):
+            return []
+        return [r for r in data if isinstance(r, dict)]
+
+    def fetch_work_type_setting_list(self) -> list[dict[str, Any]]:
+        """POST /api/v2/work-type-setting/queryWorkTypeList — 工种下拉。"""
+        payload = self._post_dispatch_index_api("/api/v2/work-type-setting/queryWorkTypeList")
+        data = payload.get("data")
+        if not isinstance(data, list):
+            return []
+        return [r for r in data if isinstance(r, dict)]
+
+    def fetch_pricing_proposal_list(
+        self,
+        *,
+        warehouse_code: str = "",
+        wp_code: str = "",
+        hr_supplier_id: str = "",
+        work_type_code: str = "",
+        service_provider_id: str = "",
+    ) -> list[dict[str, Any]]:
+        """POST /api/v2/pricing_proposal/list — 计价方案（支持仓库/工作点/工种/HR 级联筛选）。"""
+        body: dict[str, Any] = {}
+        if warehouse_code:
+            body["warehouse_code"] = warehouse_code
+        if wp_code:
+            body["wp_code"] = wp_code
+        if hr_supplier_id:
+            body["hr_supplier_id"] = hr_supplier_id
+        if work_type_code:
+            body["work_type_code"] = work_type_code
+        if service_provider_id:
+            body["service_provider_id"] = service_provider_id
+        payload = self._post_dispatch_index_api("/api/v2/pricing_proposal/list", body)
+        data = payload.get("data")
+        if not isinstance(data, list):
+            return []
+        return [r for r in data if isinstance(r, dict)]
+
+    def fetch_hr_supplier_options(self, *, keyword: str = "") -> list[dict[str, Any]]:
+        """POST /api/v2/hr_supplier/listHrSupplierByCodeOrName — HR 供应商。"""
+        payload = self._post_dispatch_index_api(
+            "/api/v2/hr_supplier/listHrSupplierByCodeOrName",
+            {"keyword": keyword or ""},
+        )
+        data = payload.get("data")
+        if isinstance(data, list) and data:
+            return [r for r in data if isinstance(r, dict)]
+        payload = self._post_dispatch_index_api("/api/v2/hr_supplier/list")
+        data = payload.get("data")
+        if not isinstance(data, list):
+            return []
+        return [r for r in data if isinstance(r, dict)]
+
     def submit_re_check_in(
         self,
         body: dict[str, Any],
@@ -685,6 +839,36 @@ class OtwsClient:
         if code not in (0, "0", None):
             raise OtwsClientError(
                 f"OTWS re_check_in error ({code}): {payload.get('message') or 'unknown'}"
+            )
+        return payload
+
+    def submit_tmp_worker_disp_save_or_update(
+        self,
+        body: dict[str, Any],
+        *,
+        referer: str | None = None,
+    ) -> dict[str, Any]:
+        """
+        POST /api/v2/tmp_worker_disp/saveOrUpdate — 临时工派遣新增/更新单日明细。
+        """
+        if not self.bearer_token:
+            raise OtwsClientError("OTWS_BEARER_TOKEN is not configured")
+
+        url = f"{self.base_url}/api/v2/tmp_worker_disp/saveOrUpdate"
+        headers = self._headers()
+        if referer:
+            headers["Referer"] = referer
+        logger.info(
+            "OTWS tmp_worker_disp/saveOrUpdate worker_no={} date={} type={}",
+            body.get("worker_no"),
+            body.get("date"),
+            body.get("type"),
+        )
+        payload = self._post_json(url, body=body, headers=headers)
+        code = payload.get("code")
+        if code not in (0, "0", None):
+            raise OtwsClientError(
+                f"OTWS saveOrUpdate error ({code}): {payload.get('message') or 'unknown'}"
             )
         return payload
 
@@ -822,6 +1006,138 @@ def parse_re_check_in_curl(curl_text: str) -> dict[str, Any]:
         "request_url": url,
         "body": body,
         "field_docs": fields,
+        "bearer_token": detail.get("bearer_token"),
+        "session_cookie": detail.get("session_cookie"),
+    }
+
+
+def build_tmp_worker_disp_save_body(data: dict[str, Any]) -> dict[str, Any]:
+    """
+    构造 POST /api/v2/tmp_worker_disp/saveOrUpdate 请求体（与浏览器一致）。
+
+    type: add=新增当日派遣 / update=更新（需 id）
+    date / effective_date / invalid_date 通常为同一工作日。
+    """
+    wno = str(data.get("worker_no") or "").strip().upper()
+    wname = str(data.get("worker_name") or "").strip()
+    wid = str(data.get("worker_id") or "").strip()
+    if not wid and data.get("worker_id_set"):
+        ids = data.get("worker_id_set") or []
+        if ids:
+            wid = str(ids[0]).strip()
+    if not wno:
+        raise ValueError("worker_no is required")
+    if not wid:
+        raise ValueError("worker_id is required")
+
+    day = str(data.get("work_date") or data.get("date") or "").strip()[:10]
+    if not day:
+        raise ValueError("work_date is required")
+
+    save_type = str(data.get("save_type") or data.get("type") or "add").strip().lower()
+    if save_type not in ("add", "update"):
+        save_type = "add"
+
+    warehouse_code = str(data.get("warehouse_code") or "").strip()
+    if not warehouse_code:
+        warehouse_code = get_settings().otws_default_warehouse_code or "8"
+
+    sp_name = str(data.get("service_provider_name") or "").strip()
+    sp_code = str(data.get("service_provider_code") or "").strip()
+    sp_id = str(data.get("service_provider_id") or "").strip()
+    if not sp_id:
+        raise ValueError("service_provider_id is required")
+
+    required_ids = (
+        "wp_code",
+        "work_group",
+        "work_shift_id",
+        "attend_scheme_id",
+        "work_type_code",
+        "pricing_proposal_id",
+        "hr_supplier_id",
+    )
+    for key in required_ids:
+        if not str(data.get(key) or "").strip():
+            raise ValueError(f"{key} is required")
+
+    full_worker = f"{wname}({wno})" if wname else wno
+    full_sp = (
+        f"{sp_name}({sp_code})"
+        if sp_name and sp_code
+        else (sp_name or sp_code or "")
+    )
+
+    body: dict[str, Any] = {
+        "worker_no": wno,
+        "worker_name": wname,
+        "warehouse_code": warehouse_code,
+        "worker_id_set": [wid],
+        "service_provider_name": sp_name,
+        "service_provider_id": sp_id,
+        "supplier_employee_number": str(data.get("supplier_employee_number") or "").strip(),
+        "service_provider_code": sp_code,
+        "date": day,
+        "warehouse_name": str(data.get("warehouse_name") or "").strip(),
+        "wp_code": str(data.get("wp_code")).strip(),
+        "work_group": str(data.get("work_group")).strip(),
+        "work_shift_id": str(data.get("work_shift_id")).strip(),
+        "attend_scheme_id": str(data.get("attend_scheme_id")).strip(),
+        "work_type_code": str(data.get("work_type_code")).strip(),
+        "pricing_proposal_id": str(data.get("pricing_proposal_id")).strip(),
+        "hr_supplier_id": str(data.get("hr_supplier_id")).strip(),
+        "effective_date": str(data.get("effective_date") or day).strip()[:10],
+        "invalid_date": str(data.get("invalid_date") or day).strip()[:10],
+        "use_status": str(data.get("use_status") or "ENABLE").strip() or "ENABLE",
+        "full_worker_name": str(data.get("full_worker_name") or full_worker).strip(),
+        "full_service_provider_name": str(
+            data.get("full_service_provider_name") or full_sp
+        ).strip(),
+        "type": save_type,
+    }
+    record_id = str(data.get("id") or data.get("record_id") or "").strip()
+    if save_type == "update" and record_id:
+        body["id"] = record_id
+    return body
+
+
+def build_tmp_worker_disp_referer(*, base_url: str) -> str:
+    return f"{base_url.rstrip('/')}/employee/temporaryWorkerDispatch/index"
+
+
+def parse_tmp_worker_disp_save_curl(curl_text: str) -> dict[str, Any]:
+    """从浏览器 saveOrUpdate curl 解析鉴权与请求体。"""
+    import json
+    import re
+
+    from app.services.dispatch_save import dispatch_save_field_docs
+    from app.services.otws_auth import parse_curl_detailed
+
+    detail = parse_curl_detailed(curl_text)
+    url = str(detail.get("request_url") or "")
+    if "tmp_worker_disp/saveOrUpdate" not in url:
+        raise ValueError("curl URL 不是 /api/v2/tmp_worker_disp/saveOrUpdate")
+
+    raw = curl_text.replace("\\\n", " ").replace("\\\r\n", " ")
+    data_match = re.search(
+        r"--data-raw\s+(?:'((?:\\'|[^'])*)'|\"((?:\\\"|[^\"])*)\")",
+        raw,
+        re.DOTALL,
+    )
+    if not data_match:
+        raise ValueError("未找到 --data-raw JSON 请求体")
+    json_text = (data_match.group(1) or data_match.group(2) or "").replace("\\'", "'")
+    try:
+        body = json.loads(json_text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"无法解析 --data-raw JSON: {exc}") from exc
+    if not isinstance(body, dict):
+        raise ValueError("saveOrUpdate body 必须是 JSON 对象")
+
+    return {
+        "request_url": url,
+        "body": body,
+        "field_docs": dispatch_save_field_docs(),
         "bearer_token": detail.get("bearer_token"),
         "session_cookie": detail.get("session_cookie"),
     }

@@ -32,6 +32,7 @@ class DayCompareRow:
     punch_slots: list[dict[str, Any]] | None = None
     expected_punch_count: int = 0
     missing_punch_count: int = 0
+    dispatch_save: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -39,6 +40,7 @@ class DayCompareRow:
             "portal": self.portal,
             "zkeco": self.zkeco,
             "dispatch": self.dispatch,
+            "dispatch_save": self.dispatch_save,
             "diffs": self.diffs,
             "match_status": self.match_status,
             "clock_compare": self.clock_compare,
@@ -714,6 +716,7 @@ def compare_portal_and_zkeco(
         from app.adapters.otws_client import OtwsClient, OtwsClientError
         from app.services.dispatch_check import (
             dispatch_day_for_date,
+            fetch_worker_dispatch,
             fetch_worker_dispatch_for_query,
         )
 
@@ -742,10 +745,18 @@ def compare_portal_and_zkeco(
                                 employee_name=worker_dispatch.get("worker_name"),
                             )
                 elif resolved_worker_id:
-                    dispatch_error = (
-                        f"工号 {worker_no} 在派遣列表 {query.start}~{query.display_end} "
-                        f"未命中（已解析 worker_id={resolved_worker_id}）"
+                    worker_dispatch = fetch_worker_dispatch(
+                        client,
+                        worker_id=resolved_worker_id,
+                        start_date=query.start,
+                        end_date=query.display_end,
+                        worker_no=worker_no,
                     )
+                    if not worker_dispatch:
+                        dispatch_error = (
+                            f"工号 {worker_no} 在派遣列表 {query.start}~{query.display_end} "
+                            f"未命中（已解析 worker_id={resolved_worker_id}）"
+                        )
                 else:
                     dispatch_error = (
                         f"工号 {worker_no} 在派遣列表 {query.start}~{query.display_end} "
@@ -795,6 +806,24 @@ def compare_portal_and_zkeco(
             portal=portal_by_date.get(d),
             worker_dispatch=worker_dispatch,
         )
+        if otws_dispatch_enabled:
+            from app.services.dispatch_save import build_day_dispatch_save_template
+
+            day_emp = (
+                (portal_by_date.get(d).employee_name if portal_by_date.get(d) else None)
+                or (zrec.employee_name if zrec else None)
+                or ""
+            )
+            day_row.dispatch_save = build_day_dispatch_save_template(
+                worker_dispatch=worker_dispatch,
+                work_date=d.isoformat(),
+                portal=day_row.portal,
+                employee_name=day_emp,
+                punch_role=None,
+                worker_no=worker_no,
+                worker_id=resolved_worker_id,
+                dispatch_day=disp_day,
+            )
         days.append(day_row)
 
     summary = {
@@ -874,6 +903,25 @@ def compare_portal_and_zkeco(
         except OtwsClientError as exc:
             portal_recheck["error"] = str(exc)
 
+    from app.services.dispatch_save import (
+        dispatch_form_cascade,
+        dispatch_form_sections,
+        dispatch_save_field_docs,
+    )
+
+    portal_dispatch_save: dict[str, Any] = {
+        "dispatch_index_url": f"{portal_base.rstrip('/')}/employee/temporaryWorkerDispatch/index",
+        "otws_api": "/api/v2/tmp_worker_disp/saveOrUpdate",
+        "arm_api": "/api/v1/ingestion/portal/dispatch/save-or-update",
+        "arm_parse_curl_api": "/api/v1/ingestion/portal/dispatch/save-or-update/parse-curl",
+        "arm_rules_api": "/api/v1/ingestion/portal/dispatch/save-rules",
+        "arm_form_options_api": "/api/v1/ingestion/portal/dispatch/form-options",
+        "field_docs": dispatch_save_field_docs(),
+        "form_sections": dispatch_form_sections(),
+        "form_cascade": dispatch_form_cascade(),
+        "available": otws_dispatch_enabled,
+    }
+
     return {
         "pin": pin,
         "worker_no": worker_no,
@@ -894,4 +942,5 @@ def compare_portal_and_zkeco(
         "tolerance_minutes": tolerance,
         "min_punches_sign_sheet": min_punches,
         "portal_recheck": portal_recheck,
+        "portal_dispatch_save": portal_dispatch_save,
     }

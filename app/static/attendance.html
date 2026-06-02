@@ -565,6 +565,18 @@
       box-sizing: border-box;
     }
     .btn-recheck:hover { background: rgba(239,68,68,0.16); border-color: #f87171; }
+    .btn-dispatch {
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid #0d9488;
+      background: rgba(45,212,191,0.08);
+      color: #5eead4;
+      font-size: 0.72rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-dispatch:hover { background: rgba(45,212,191,0.16); border-color: #2dd4bf; }
+    .btn-dispatch:disabled { opacity: 0.45; cursor: not-allowed; }
     .btn-recheck-head {
       width: auto;
       padding: 4px 10px;
@@ -667,6 +679,62 @@
       text-align: center;
     }
     .recheck-portal-link a { color: var(--accent); }
+    .dispatch-template-summary {
+      margin: 0 0 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(45,212,191,0.06);
+      border: 1px solid var(--border);
+      font-size: 0.8rem;
+      line-height: 1.55;
+    }
+    .dispatch-template-summary .row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .dispatch-template-summary .k {
+      flex: 0 0 108px;
+      color: var(--muted);
+    }
+    .dispatch-template-summary .v {
+      color: var(--text);
+      word-break: break-all;
+    }
+    .dispatch-modal-wide {
+      width: min(540px, 100%);
+      max-height: 92vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .dispatch-form-scroll {
+      overflow-y: auto;
+      max-height: min(62vh, 520px);
+      margin-bottom: 12px;
+      padding-right: 4px;
+    }
+    .dispatch-form-section {
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .dispatch-form-section:last-child { border-bottom: none; }
+    .dispatch-form-section h4 {
+      margin: 0 0 10px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #5eead4;
+      letter-spacing: 0.03em;
+    }
+    .dispatch-locked {
+      background: var(--surface2, #1e293b);
+      color: var(--muted);
+      cursor: default;
+    }
+      margin: -6px 0 6px;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
     .recheck-date-wrap.hidden { display: none; }
     .recheck-date-hint {
       font-size: 0.74rem;
@@ -680,9 +748,15 @@
       gap: 8px;
       margin-bottom: 12px;
     }
-    .recheck-time-row select {
+    .recheck-time-row select,
+    .recheck-time-row input[type="text"] {
       flex: 1;
       margin-bottom: 0;
+    }
+    .recheck-time-row input[type="text"]#recheckMinute {
+      max-width: 5.5rem;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
     }
     .recheck-time-sep {
       color: var(--muted);
@@ -846,7 +920,17 @@
       <div class="recheck-time-row">
         <select id="recheckHour" aria-label="补签小时"></select>
         <span class="recheck-time-sep">:</span>
-        <select id="recheckMinute" aria-label="补签分钟"></select>
+        <input
+          id="recheckMinute"
+          type="text"
+          inputmode="numeric"
+          maxlength="2"
+          placeholder="分"
+          aria-label="补签分钟"
+          list="recheckMinuteList"
+          autocomplete="off"
+        />
+        <datalist id="recheckMinuteList"></datalist>
       </div>
       <label for="recheckReason">补签原因</label>
       <select id="recheckReason" required></select>
@@ -857,6 +941,21 @@
         <button type="button" class="primary" id="recheckModalSubmit">提交补签</button>
       </div>
       <div class="recheck-portal-link" id="recheckPortalLinkWrap"></div>
+    </div>
+  </div>
+
+  <div id="dispatchModalBackdrop" class="recheck-modal-backdrop" aria-hidden="true">
+    <div class="recheck-modal dispatch-modal-wide" role="dialog" aria-labelledby="dispatchModalTitle">
+      <h3 id="dispatchModalTitle">补派遣</h3>
+      <p class="recheck-sub" id="dispatchModalSub"></p>
+      <div id="dispatchModalError" class="recheck-modal-error"></div>
+      <div id="dispatchFormLoading" class="dispatch-field-hint" style="display:none">正在从 OTWS 加载下拉选项…</div>
+      <div id="dispatchFormScroll" class="dispatch-form-scroll"></div>
+      <div class="recheck-modal-actions">
+        <button type="button" id="dispatchModalCancel">取消</button>
+        <button type="button" class="primary" id="dispatchModalSubmit">提交派遣</button>
+      </div>
+      <div class="recheck-portal-link" id="dispatchPortalLinkWrap"></div>
     </div>
   </div>
 
@@ -1525,6 +1624,16 @@
 
     const RECHECK_MINUTE_STEP = 10;
 
+    function normalizeRecheckMinute(raw) {
+      const digits = String(raw ?? "").replace(/\D/g, "");
+      if (!digits) return "";
+      let n = parseInt(digits, 10);
+      if (isNaN(n)) return "";
+      if (n < 0) n = 0;
+      if (n > 59) n = 59;
+      return String(n).padStart(2, "0");
+    }
+
     function snapMinuteToStep(minute) {
       let n = parseInt(minute, 10);
       if (isNaN(n)) return "00";
@@ -1536,10 +1645,11 @@
     function initRecheckTimeSelects() {
       if (recheckTimeSelectsReady) return;
       const hourSel = document.getElementById("recheckHour");
-      const minSel = document.getElementById("recheckMinute");
-      if (!hourSel || !minSel) return;
+      const minInput = document.getElementById("recheckMinute");
+      const minList = document.getElementById("recheckMinuteList");
+      if (!hourSel || !minInput) return;
       hourSel.innerHTML = "";
-      minSel.innerHTML = "";
+      if (minList) minList.innerHTML = "";
       for (let h = 0; h < 24; h += 1) {
         const v = String(h).padStart(2, "0");
         const opt = document.createElement("option");
@@ -1549,10 +1659,25 @@
       }
       for (let m = 0; m < 60; m += RECHECK_MINUTE_STEP) {
         const v = String(m).padStart(2, "0");
-        const opt = document.createElement("option");
-        opt.value = v;
-        opt.textContent = `${v} 分`;
-        minSel.appendChild(opt);
+        if (minList) {
+          const opt = document.createElement("option");
+          opt.value = v;
+          minList.appendChild(opt);
+        }
+      }
+      if (!minInput.dataset.bound) {
+        minInput.dataset.bound = "1";
+        minInput.addEventListener("blur", () => {
+          const v = normalizeRecheckMinute(minInput.value);
+          if (v) minInput.value = v;
+        });
+        minInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            const v = normalizeRecheckMinute(minInput.value);
+            if (v) minInput.value = v;
+          }
+        });
       }
       recheckTimeSelectsReady = true;
     }
@@ -1561,14 +1686,14 @@
       initRecheckTimeSelects();
       const match = String(hm || "08:00").match(/^(\d{1,2}):(\d{2})/);
       const h = match ? String(parseInt(match[1], 10)).padStart(2, "0") : "08";
-      const m = match ? snapMinuteToStep(match[2]) : "00";
+      const m = match ? normalizeRecheckMinute(match[2]) || "00" : "00";
       document.getElementById("recheckHour").value = h;
       document.getElementById("recheckMinute").value = m;
     }
 
     function getRecheckTimeValue() {
       const h = document.getElementById("recheckHour")?.value;
-      const m = document.getElementById("recheckMinute")?.value;
+      const m = normalizeRecheckMinute(document.getElementById("recheckMinute")?.value);
       if (!h || !m) return "";
       return `${h}:${m}`;
     }
@@ -1706,7 +1831,7 @@
         return;
       }
       if (!timeVal) {
-        errEl.textContent = "请选择补签时间";
+        errEl.textContent = "请填写补签时间（分钟 00–59）";
         errEl.classList.add("show");
         return;
       }
@@ -1787,6 +1912,710 @@
           attend_work_date: String(day.work_date || "").slice(0, 10),
         };
       openRecheckModal(day, slot, lastCompareData);
+    });
+
+    /** 补派遣弹窗上下文 */
+    let dispatchContext = null;
+
+    function getDispatchFormSections(data) {
+      const fromApi = data?.portal_dispatch_save?.form_sections;
+      if (Array.isArray(fromApi) && fromApi.length) return fromApi;
+      return [];
+    }
+
+    function resolveDayDispatchSave(day, data) {
+      const base = day?.dispatch_save;
+      if (!base || typeof base !== "object") return null;
+      return {
+        ...base,
+        template: { ...(base.template || {}) },
+      };
+    }
+
+    function dispatchOptionsApiUrl(data) {
+      return (
+        data?.portal_dispatch_save?.arm_form_options_api ||
+        "/api/v1/ingestion/portal/dispatch/form-options"
+      );
+    }
+
+    const DISPATCH_NAME_KEYS = {
+      warehouse_code: "warehouse_name",
+      wp_code: "wp_code_name",
+      work_group: "work_group_name",
+      work_shift_id: "work_shift_name",
+      attend_scheme_id: "attend_scheme_name",
+      work_type_code: "work_type_name",
+      hr_supplier_id: "hr_supplier_name",
+      pricing_proposal_id: "pricing_proposal_name",
+      service_provider_id: "service_provider_name",
+    };
+
+    const DISPATCH_RELOAD_FIELDS = {
+      warehouse_code: [
+        "wp_codes",
+        "work_groups",
+        "work_shifts",
+        "work_types",
+        "hr_suppliers",
+        "attend_schemes",
+        "pricing_proposals",
+      ],
+      wp_code: [
+        "work_groups",
+        "work_shifts",
+        "work_types",
+        "hr_suppliers",
+        "attend_schemes",
+        "pricing_proposals",
+      ],
+      work_type_code: ["pricing_proposals"],
+      hr_supplier_id: ["pricing_proposals"],
+    };
+
+    const DISPATCH_CLEAR_ON_CHANGE = {
+      warehouse_code: [
+        "wp_code",
+        "wp_code_name",
+        "work_group",
+        "work_group_name",
+        "work_shift_id",
+        "work_shift_name",
+        "work_type_code",
+        "work_type_name",
+        "hr_supplier_id",
+        "hr_supplier_name",
+        "pricing_proposal_id",
+        "pricing_proposal_name",
+        "attend_scheme_id",
+        "attend_scheme_name",
+      ],
+      wp_code: [
+        "work_group",
+        "work_group_name",
+        "work_shift_id",
+        "work_shift_name",
+        "work_type_code",
+        "work_type_name",
+        "hr_supplier_id",
+        "hr_supplier_name",
+        "pricing_proposal_id",
+        "pricing_proposal_name",
+        "attend_scheme_id",
+        "attend_scheme_name",
+      ],
+      work_type_code: ["pricing_proposal_id", "pricing_proposal_name"],
+      hr_supplier_id: ["pricing_proposal_id", "pricing_proposal_name"],
+    };
+
+    function readDispatchFormValues() {
+      const values = {};
+      document.querySelectorAll("#dispatchFormScroll [data-disp-key]").forEach((el) => {
+        const key = el.getAttribute("data-disp-key");
+        if (key) values[key] = String(el.value ?? "").trim();
+      });
+      return values;
+    }
+
+    function inferDispatchFieldsToLoad(values, tpl, needServiceProvider) {
+      const wh = values.warehouse_code || tpl.warehouse_code || "";
+      const wp = values.wp_code || tpl.wp_code || "";
+      const wt = values.work_type_code || tpl.work_type_code || "";
+      const hr = values.hr_supplier_id || tpl.hr_supplier_id || "";
+      const fields = ["warehouses"];
+      if (wh) fields.push("wp_codes");
+      if (wh && wp) {
+        fields.push(
+          "work_groups",
+          "work_shifts",
+          "work_types",
+          "hr_suppliers",
+          "attend_schemes"
+        );
+      }
+      if (wh && wp && wt && hr) fields.push("pricing_proposals");
+      if (needServiceProvider && !(values.service_provider_id || tpl.service_provider_id)) {
+        fields.push("service_providers");
+      }
+      return fields;
+    }
+
+    async function fetchDispatchFormOptions(data, ctx) {
+      const params = new URLSearchParams();
+      if (ctx.warehouse_code) params.set("warehouse_code", ctx.warehouse_code);
+      if (ctx.wp_code) params.set("wp_code", ctx.wp_code);
+      if (ctx.work_type_code) params.set("work_type_code", ctx.work_type_code);
+      if (ctx.hr_supplier_id) params.set("hr_supplier_id", ctx.hr_supplier_id);
+      if (ctx.service_provider_id) params.set("service_provider_id", ctx.service_provider_id);
+      if (ctx.fields?.length) params.set("fields", ctx.fields.join(","));
+      if (ctx.need_service_provider) params.set("need_service_provider", "true");
+      const url = dispatchOptionsApiUrl(data) + (params.toString() ? "?" + params.toString() : "");
+      const res = await fetch(url);
+      const { ok, json } = await parseApiJson(res);
+      if (!ok) throw new Error(apiErrorDetail(json, res));
+      return json.data || { options: {}, context: {}, errors: {} };
+    }
+
+    function mergeDispatchOptionBundle(prev, next) {
+      const options = { ...(prev?.options || {}), ...(next?.options || {}) };
+      return {
+        ...(prev || {}),
+        ...(next || {}),
+        options,
+        cache_hits: [...(prev?.cache_hits || []), ...(next?.cache_hits || [])],
+        cache_misses: [...(prev?.cache_misses || []), ...(next?.cache_misses || [])],
+        errors: { ...(prev?.errors || {}), ...(next?.errors || {}) },
+      };
+    }
+
+    function dispatchDependsSatisfied(f, values) {
+      const deps = f.depends_on || [];
+      return deps.every((k) => String(values[k] || "").trim());
+    }
+
+    function dispatchFieldLockedFromTemplate(f, tpl) {
+      if (f.load_when_empty) {
+        return !!(tpl[f.key] || "").toString().trim();
+      }
+      return false;
+    }
+
+    function dispatchFieldDisplayText(key, val, tpl) {
+      const nameKey = DISPATCH_NAME_KEYS[key];
+      const name = nameKey ? tpl[nameKey] : "";
+      if (name && val) return `${name} (${val})`;
+      if (name) return name;
+      return val || "—";
+    }
+
+    function dispatchWaitingHint(f, values) {
+      const deps = f.depends_on || [];
+      if (!deps.length) return "";
+      for (const k of deps) {
+        if (!String(values[k] || "").trim()) {
+          const labels = {
+            warehouse_code: "仓库",
+            wp_code: "工作点",
+            work_type_code: "工种",
+            hr_supplier_id: "HR 供应商",
+          };
+          return `请先选择${labels[k] || k}`;
+        }
+      }
+      return "";
+    }
+
+    function resolveDispatchWorkerIds(data, day, tpl) {
+      const disp = data?.dispatch || {};
+      const portal = day?.portal || {};
+      const dsTpl = day?.dispatch_save?.template || {};
+      const wid = String(
+        tpl?.worker_id ||
+          dsTpl.worker_id ||
+          portal.portal_person_id ||
+          data?.worker_id ||
+          disp.worker_id ||
+          ""
+      ).trim();
+      const wno = String(
+        tpl?.worker_no ||
+          dsTpl.worker_no ||
+          portal.worker_no ||
+          data?.worker_no ||
+          disp.worker_no ||
+          ""
+      )
+        .trim()
+        .toUpperCase();
+      return { worker_id: wid || null, worker_no: wno || null };
+    }
+
+    async function fetchPortalWorkerId(workerNo, workDate, data) {
+      const wno = String(workerNo || "")
+        .trim()
+        .toUpperCase();
+      if (!wno) return null;
+      const start = String(data?.start_date || workDate || "").slice(0, 10);
+      const end = String(data?.end_date || workDate || start).slice(0, 10);
+      const q = new URLSearchParams({ worker_no: wno });
+      if (start) q.set("start_date", start);
+      if (end) q.set("end_date", end);
+      const res = await fetch("/api/v1/identity/portal-worker-id?" + q.toString());
+      const { ok, json } = await parseApiJson(res);
+      if (!ok) return null;
+      return json.data?.worker_id || null;
+    }
+
+    async function ensureDispatchWorkerId(tpl, data, day, workDate) {
+      const ids = resolveDispatchWorkerIds(data, day, tpl);
+      if (ids.worker_no) tpl.worker_no = ids.worker_no;
+      if (ids.worker_id) {
+        tpl.worker_id = ids.worker_id;
+        return tpl.worker_id;
+      }
+      if (!tpl.worker_no) return null;
+      const resolved = await fetchPortalWorkerId(tpl.worker_no, workDate, data);
+      if (resolved) {
+        tpl.worker_id = resolved;
+        if (data) data.worker_id = resolved;
+      }
+      return resolved;
+    }
+
+    async function loadDispatchOptionsBundle(data, tpl, needSp) {
+      let fields = inferDispatchFieldsToLoad(tpl, tpl, needSp);
+      let bundle = await fetchDispatchFormOptions(data, {
+        warehouse_code: tpl.warehouse_code || "",
+        wp_code: tpl.wp_code || "",
+        work_type_code: tpl.work_type_code || "",
+        hr_supplier_id: tpl.hr_supplier_id || "",
+        service_provider_id: tpl.service_provider_id || "",
+        fields,
+        need_service_provider: needSp,
+      });
+      if (bundle.context?.warehouse_code && !tpl.warehouse_code) {
+        tpl.warehouse_code = bundle.context.warehouse_code;
+      }
+      if (bundle.context?.wp_code && !tpl.wp_code) {
+        tpl.wp_code = bundle.context.wp_code;
+      }
+      const chainKeys = [
+        "work_groups",
+        "work_shifts",
+        "attend_schemes",
+        "work_types",
+        "hr_suppliers",
+      ];
+      const chainMissing =
+        tpl.warehouse_code &&
+        tpl.wp_code &&
+        chainKeys.some((k) => !(bundle.options?.[k]?.length));
+      if (chainMissing) {
+        fields = inferDispatchFieldsToLoad(tpl, tpl, needSp);
+        const extra = await fetchDispatchFormOptions(data, {
+          warehouse_code: tpl.warehouse_code || "",
+          wp_code: tpl.wp_code || "",
+          work_type_code: tpl.work_type_code || "",
+          hr_supplier_id: tpl.hr_supplier_id || "",
+          service_provider_id: tpl.service_provider_id || "",
+          fields,
+          need_service_provider: needSp,
+        });
+        bundle = mergeDispatchOptionBundle(bundle, extra);
+      }
+      if (
+        tpl.warehouse_code &&
+        tpl.wp_code &&
+        tpl.work_type_code &&
+        tpl.hr_supplier_id &&
+        !(bundle.options?.pricing_proposals?.length)
+      ) {
+        const priceFields = inferDispatchFieldsToLoad(tpl, tpl, needSp);
+        if (!priceFields.includes("pricing_proposals")) priceFields.push("pricing_proposals");
+        const extra = await fetchDispatchFormOptions(data, {
+          warehouse_code: tpl.warehouse_code || "",
+          wp_code: tpl.wp_code || "",
+          work_type_code: tpl.work_type_code || "",
+          hr_supplier_id: tpl.hr_supplier_id || "",
+          service_provider_id: tpl.service_provider_id || "",
+          fields: priceFields,
+          need_service_provider: needSp,
+        });
+        bundle = mergeDispatchOptionBundle(bundle, extra);
+      }
+      return bundle;
+    }
+
+    function applyDispatchSelectSync(sel) {
+      const opt = sel?.selectedOptions?.[0];
+      if (!opt) return;
+      let sync = {};
+      try {
+        sync = JSON.parse(opt.getAttribute("data-sync") || "{}");
+      } catch (_) {
+        sync = {};
+      }
+      for (const [key, val] of Object.entries(sync)) {
+        const target = document.getElementById("disp_" + key);
+        if (target) target.value = val == null ? "" : String(val);
+      }
+    }
+
+    function buildDispatchFormHtml(sections, tpl, workDate, saveType, optionBundle) {
+      const values = {
+        ...tpl,
+        date: workDate,
+        save_type: saveType || tpl.save_type || "add",
+        effective_date: tpl.effective_date || workDate,
+        invalid_date: tpl.invalid_date || workDate,
+        use_status: tpl.use_status || "ENABLE",
+      };
+      const allOptions = optionBundle?.options || {};
+      let html = "";
+      for (const sec of sections) {
+        html += `<div class="dispatch-form-section"><h4>${esc(sec.title)}</h4>`;
+        for (const f of sec.fields || []) {
+          const key = f.key;
+          let val = values[key] ?? "";
+          if (key === "date") val = workDate;
+          if (key === "save_type") val = values.save_type;
+
+          if (f.hidden) {
+            html += `<input type="hidden" id="disp_${esc(key)}" data-disp-key="${esc(key)}" value="${esc(val)}" />`;
+            continue;
+          }
+
+          html += `<label for="disp_${esc(key)}">${esc(f.label)}${f.required ? " *" : ""}</label>`;
+
+          if (dispatchFieldLockedFromTemplate(f, tpl) && val) {
+            html += `<input type="text" class="dispatch-locked" value="${esc(dispatchFieldDisplayText(key, val, tpl))}" readonly />`;
+            html += `<input type="hidden" id="disp_${esc(key)}" data-disp-key="${esc(key)}" value="${esc(val)}" />`;
+            const nameKey = DISPATCH_NAME_KEYS[key];
+            if (nameKey && tpl[nameKey]) {
+              html += `<input type="hidden" id="disp_${esc(nameKey)}" data-disp-key="${esc(nameKey)}" value="${esc(tpl[nameKey])}" />`;
+            }
+            continue;
+          }
+
+          if (f.input === "select") {
+            const depsOk = dispatchDependsSatisfied(f, values);
+            const opts =
+              f.options ||
+              (f.options_key && depsOk ? allOptions[f.options_key] || [] : []);
+            const waitHint = dispatchWaitingHint(f, values);
+            if (waitHint) {
+              html += `<p class="dispatch-field-hint">${esc(waitHint)}</p>`;
+              html += `<select id="disp_${esc(key)}" data-disp-key="${esc(key)}" disabled>`;
+              html += `<option value="">—</option></select>`;
+              continue;
+            }
+            const cascade = f.cascade ? ' data-disp-cascade="1"' : "";
+            html += `<select id="disp_${esc(key)}" data-disp-key="${esc(key)}" data-options-key="${esc(f.options_key || "")}"${cascade}${f.required ? " required" : ""}>`;
+            html += `<option value="">请选择…</option>`;
+            let matched = false;
+            for (const opt of opts) {
+              const ov = String(opt.value ?? "");
+              const sel = String(val) === ov ? " selected" : "";
+              if (sel) matched = true;
+              const syncAttr = opt.sync
+                ? ` data-sync="${esc(JSON.stringify(opt.sync))}"`
+                : "";
+              html += `<option value="${esc(ov)}"${sel}${syncAttr}>${esc(opt.label || ov)}</option>`;
+            }
+            if (val && !matched && opts.length === 0) {
+              html += `<option value="${esc(val)}" selected>${esc(dispatchFieldDisplayText(key, val, tpl))}</option>`;
+            } else if (val && !matched) {
+              html += `<option value="${esc(val)}" selected>${esc(dispatchFieldDisplayText(key, val, tpl))}</option>`;
+            } else if (!opts.length && depsOk) {
+              html += `<option value="" disabled selected>暂无可选项</option>`;
+            }
+            html += `</select>`;
+          } else {
+            html += `<input id="disp_${esc(key)}" type="text" data-disp-key="${esc(key)}" value="${esc(val)}"`;
+            if (f.required) html += ` required`;
+            if (f.readonly) html += ` readonly`;
+            html += ` />`;
+          }
+        }
+        html += `</div>`;
+      }
+      return html;
+    }
+
+    function bindDispatchFormEvents() {
+      const scroll = document.getElementById("dispatchFormScroll");
+      scroll.querySelectorAll("select[data-disp-key]").forEach((sel) => {
+        sel.addEventListener("change", () => onDispatchFieldChange(sel));
+        applyDispatchSelectSync(sel);
+      });
+    }
+
+    async function onDispatchFieldChange(sel) {
+      applyDispatchSelectSync(sel);
+      const key = sel.getAttribute("data-disp-key");
+      if (!DISPATCH_RELOAD_FIELDS[key]) return;
+      await reloadDispatchCascadeOptions(key);
+    }
+
+    async function reloadDispatchCascadeOptions(changedKey) {
+      if (!dispatchContext) return;
+      const tpl = { ...(dispatchContext.dispatchSave.template || {}) };
+      const overrides = readDispatchFormValues();
+      const clears = DISPATCH_CLEAR_ON_CHANGE[changedKey] || [];
+      for (const k of clears) {
+        overrides[k] = "";
+        tpl[k] = "";
+      }
+      Object.assign(tpl, overrides);
+
+      const reloadKeys = DISPATCH_RELOAD_FIELDS[changedKey] || [];
+      const needSp = !tpl.service_provider_id;
+      const fields = ["warehouses", ...reloadKeys];
+      if (needSp && changedKey === "warehouse_code") fields.push("service_providers");
+
+      const loadingEl = document.getElementById("dispatchFormLoading");
+      if (loadingEl) {
+        loadingEl.style.display = "block";
+        loadingEl.textContent = "正在更新关联选项…";
+      }
+      try {
+        const bundle = await loadDispatchOptionsBundle(dispatchContext.data, tpl, needSp);
+        dispatchContext.optionBundle = mergeDispatchOptionBundle(
+          dispatchContext.optionBundle,
+          bundle
+        );
+        dispatchContext.dispatchSave.template = tpl;
+        const sections = getDispatchFormSections(dispatchContext.data);
+        document.getElementById("dispatchFormScroll").innerHTML = buildDispatchFormHtml(
+          sections,
+          tpl,
+          dispatchContext.workDate,
+          dispatchContext.saveType,
+          dispatchContext.optionBundle
+        );
+        bindDispatchFormEvents();
+      } catch (err) {
+        const errEl = document.getElementById("dispatchModalError");
+        errEl.textContent = "刷新关联选项失败：" + String(err.message || err);
+        errEl.classList.add("show");
+      } finally {
+        if (loadingEl) loadingEl.style.display = "none";
+      }
+    }
+
+    function readDispatchFormOverrides() {
+      return readDispatchFormValues();
+    }
+
+    function closeDispatchModal() {
+      dispatchContext = null;
+      const backdrop = document.getElementById("dispatchModalBackdrop");
+      backdrop.classList.remove("open");
+      backdrop.setAttribute("aria-hidden", "true");
+      document.getElementById("dispatchModalError").classList.remove("show");
+      document.getElementById("dispatchFormScroll").innerHTML = "";
+      const loadingEl = document.getElementById("dispatchFormLoading");
+      if (loadingEl) loadingEl.style.display = "none";
+    }
+
+    async function openDispatchModal(day, data) {
+      const workDate = String(day?.work_date || "").slice(0, 10);
+      let ds = resolveDayDispatchSave(day, data);
+      if (!ds) {
+        ds = {
+          work_date: workDate,
+          save_type: "add",
+          template: {
+            worker_no: data?.worker_no,
+            worker_id: data?.worker_id,
+            worker_name: data?.employee_name || "",
+            effective_date: workDate,
+            invalid_date: workDate,
+            use_status: "ENABLE",
+          },
+          missing_fields: [],
+          ready: false,
+          dispatch_status: resolveDayDispatch(day, data)?.status || "none",
+          template_source: "empty",
+        };
+      }
+
+      const tpl = { ...(ds.template || {}) };
+      if (!tpl.effective_date) tpl.effective_date = workDate;
+      if (!tpl.invalid_date) tpl.invalid_date = workDate;
+      if (!tpl.use_status) tpl.use_status = "ENABLE";
+      if (!tpl.worker_no && data?.worker_no) tpl.worker_no = data.worker_no;
+      if (!tpl.worker_name && data?.employee_name) tpl.worker_name = data.employee_name;
+
+      const saveType = ds.save_type === "update" ? "update" : "add";
+      dispatchContext = {
+        day,
+        data,
+        dispatchSave: { ...ds, template: tpl },
+        saveType,
+        workDate,
+        optionBundle: null,
+      };
+
+      const confirmed = ds.dispatch_status === "confirmed";
+      document.getElementById("dispatchModalTitle").textContent = confirmed
+        ? "更新派遣"
+        : "补派遣";
+      document.getElementById("dispatchModalSub").textContent =
+        `${data?.employee_name || tpl.worker_name || "—"} · 工号 ${tpl.worker_no || data?.worker_no || "—"} · 派遣日 ${workDate}`;
+
+      const errEl = document.getElementById("dispatchModalError");
+      errEl.classList.remove("show");
+      errEl.textContent = "";
+
+      const portalUrl =
+        data?.portal_dispatch_save?.dispatch_index_url ||
+        "https://otws-us.igofoex.com/employee/temporaryWorkerDispatch/index";
+      document.getElementById("dispatchPortalLinkWrap").innerHTML =
+        `按 OTWS 级联关系加载选项（仓库→工作点→班组/班次→工种/HR→计价）；模板已有字段只读。`;
+
+      document.getElementById("dispatchFormScroll").innerHTML = "";
+      const loadingEl = document.getElementById("dispatchFormLoading");
+      if (loadingEl) {
+        loadingEl.style.display = "block";
+        loadingEl.textContent = "正在加载关联选项…";
+      }
+      document.getElementById("dispatchModalBackdrop").classList.add("open");
+      document.getElementById("dispatchModalBackdrop").setAttribute("aria-hidden", "false");
+
+      const submitBtn = document.getElementById("dispatchModalSubmit");
+      if (submitBtn) submitBtn.disabled = true;
+
+      const needSp = !tpl.service_provider_id;
+
+      try {
+        const [bundle, workerId] = await Promise.all([
+          loadDispatchOptionsBundle(data, tpl, needSp),
+          ensureDispatchWorkerId(tpl, data, day, workDate),
+        ]);
+        dispatchContext.optionBundle = bundle;
+        dispatchContext.dispatchSave.template = tpl;
+        if (loadingEl && bundle.from_cache) {
+          loadingEl.textContent = "已从本地缓存加载";
+          setTimeout(() => {
+            if (loadingEl) loadingEl.style.display = "none";
+          }, 500);
+        }
+        if (!workerId) {
+          errEl.textContent = `无法解析 worker_id（工号 ${tpl.worker_no || "—"}），请确认该工号在 OTWS 有派遣或考勤记录。`;
+          errEl.classList.add("show");
+        }
+        if (!tpl.warehouse_code && bundle.context?.warehouse_code) {
+          tpl.warehouse_code = bundle.context.warehouse_code;
+        }
+        if (!tpl.wp_code && bundle.context?.wp_code) {
+          tpl.wp_code = bundle.context.wp_code;
+        }
+        dispatchContext.dispatchSave.template = tpl;
+
+        const sections = getDispatchFormSections(data);
+        if (!sections.length) {
+          throw new Error("表单结构缺失，请强制刷新对比后再试");
+        }
+        document.getElementById("dispatchFormScroll").innerHTML = buildDispatchFormHtml(
+          sections,
+          tpl,
+          workDate,
+          saveType,
+          bundle
+        );
+        bindDispatchFormEvents();
+
+        const partial = Object.keys(bundle.errors || {});
+        if (partial.length) {
+          errEl.textContent =
+            "部分选项加载失败（" +
+            partial.join("、") +
+            "），可改选仓库/工作点后重试。";
+          errEl.classList.add("show");
+        }
+      } catch (err) {
+        errEl.textContent = "加载下拉选项失败：" + String(err.message || err);
+        errEl.classList.add("show");
+      } finally {
+        if (loadingEl) loadingEl.style.display = "none";
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    }
+
+    async function submitDispatchModal() {
+      if (!dispatchContext) return;
+      const errEl = document.getElementById("dispatchModalError");
+      const submitBtn = document.getElementById("dispatchModalSubmit");
+      const status = document.getElementById("status");
+      const form = document.getElementById("dispatchFormScroll");
+      if (form && !form.querySelector("input:invalid, select:invalid")) {
+        /* HTML5 validation */
+      }
+      const requiredIds = form?.querySelectorAll("[required]");
+      if (requiredIds) {
+        for (const el of requiredIds) {
+          if (!String(el.value || "").trim()) {
+            errEl.textContent = `请填写：${el.labels?.[0]?.textContent || el.getAttribute("data-disp-key")}`;
+            errEl.classList.add("show");
+            el.focus();
+            return;
+          }
+        }
+      }
+
+      const overrides = readDispatchFormOverrides();
+      const tpl = { ...(dispatchContext.dispatchSave.template || {}), ...overrides };
+      const workDate = String(
+        dispatchContext.dispatchSave.work_date || dispatchContext.day.work_date
+      ).slice(0, 10);
+
+      if (!tpl.worker_id) {
+        await ensureDispatchWorkerId(
+          tpl,
+          dispatchContext.data,
+          dispatchContext.day,
+          workDate
+        );
+      }
+      if (!tpl.worker_id) {
+        errEl.textContent = `无法解析 worker_id（工号 ${tpl.worker_no || dispatchContext.data?.worker_no || "—"}）`;
+        errEl.classList.add("show");
+        return;
+      }
+
+      const body = {
+        work_date: workDate,
+        worker_no: tpl.worker_no || dispatchContext.data?.worker_no,
+        worker_id: tpl.worker_id || dispatchContext.data?.worker_id,
+        save_type: overrides.save_type || dispatchContext.saveType || "add",
+        template: tpl,
+        overrides: {},
+      };
+
+      submitBtn.disabled = true;
+      errEl.classList.remove("show");
+      try {
+        const res = await fetch("/api/v1/ingestion/portal/dispatch/save-or-update", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const { ok, json } = await parseApiJson(res);
+        if (!ok) throw new Error(apiErrorDetail(json, res));
+
+        const fromBatch = dispatchContext.data?.from_batch_cache;
+        closeDispatchModal();
+        status.className = "ok";
+        status.textContent =
+          (json.data?.otws_message || "派遣已提交") + " · 正在刷新对比…";
+        status.style.display = "block";
+
+        if (document.getElementById("queryForm") && !fromBatch) {
+          document.getElementById("queryForm").requestSubmit();
+        }
+      } catch (err) {
+        errEl.textContent = String(err.message || err);
+        errEl.classList.add("show");
+      } finally {
+        submitBtn.disabled = false;
+      }
+    }
+
+    document.getElementById("dispatchModalCancel")?.addEventListener("click", closeDispatchModal);
+    document.getElementById("dispatchModalSubmit")?.addEventListener("click", submitDispatchModal);
+    document.getElementById("dispatchModalBackdrop")?.addEventListener("click", (e) => {
+      if (e.target.id === "dispatchModalBackdrop") closeDispatchModal();
+    });
+
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest(".btn-dispatch");
+      if (!btn || !btn.closest("#results") || !lastCompareData) return;
+      e.preventDefault();
+      const dayDate = btn.getAttribute("data-dispatch-day");
+      const day = (lastCompareData.days || []).find((d) => d.work_date === dayDate);
+      if (!day) return;
+      openDispatchModal(day, lastCompareData);
     });
 
     /** OTWS 列表页链接（弹窗内备用入口） */
@@ -2176,7 +3005,25 @@
             `data-recheck-slot="${esc(String(s?.slot ?? ""))}">${spec.label}</button>`
         );
       }
-      return `<div class="day-recheck-actions">${parts.join("")}</div>`;
+      parts.push(renderDayDispatchButtons(day, data, { wrap: false }));
+      return `<div class="day-recheck-actions">${parts.filter(Boolean).join("")}</div>`;
+    }
+
+    function renderDayDispatchButtons(day, data, opts) {
+      opts = opts || {};
+      const otwsOn =
+        data?.portal_dispatch_save?.available === true ||
+        data?.dispatch_available === true ||
+        !!data?.dispatch_error;
+      if (!otwsOn) return opts.wrap === false ? "" : "";
+      const disp = resolveDayDispatch(day, data);
+      const confirmed = disp?.status === "confirmed";
+      const label = confirmed ? "更新派遣" : "补派遣";
+      const html =
+        `<button type="button" class="btn-dispatch btn-dispatch-head" ` +
+        `data-dispatch-day="${esc(day.work_date)}">${label}</button>`;
+      if (opts.wrap === false) return html;
+      return html ? `<div class="day-recheck-actions">${html}</div>` : "";
     }
 
     function resolveDayDispatch(day, data) {

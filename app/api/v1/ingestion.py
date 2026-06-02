@@ -14,6 +14,8 @@ from app.db.session import get_db
 from app.schemas.portal import (
     PortalReCheckInRequest,
     PortalReCheckInResult,
+    PortalDispatchSaveRequest,
+    PortalDispatchSaveResult,
     PortalSyncAttendanceRequest,
     PortalSyncAttendanceResult,
 )
@@ -591,6 +593,173 @@ def portal_re_check_in(body: PortalReCheckInRequest):
         raise HTTPException(status_code=502, detail=_upstream_http_detail(exc)) from exc
 
     result = PortalReCheckInResult(
+        otws_code=payload.get("code"),
+        otws_message=str(payload.get("message") or ""),
+        otws_data=payload.get("data"),
+        request_body=otws_body,
+    )
+    return {"code": 200, "message": "success", "data": result.model_dump()}
+
+
+class PortalDispatchSaveCurlBody(BaseModel):
+    curl: str = Field(..., min_length=20, description="浏览器 saveOrUpdate curl")
+
+
+@router.get("/portal/dispatch/form-options")
+def portal_dispatch_form_options(
+    warehouse_code: str = "",
+    wp_code: str = "",
+    work_type_code: str = "",
+    hr_supplier_id: str = "",
+    service_provider_id: str = "",
+    fields: str = Query(
+        "",
+        description="逗号分隔：warehouses,wp_codes,work_groups,...；留空则按上下文自动推断",
+    ),
+    need_service_provider: bool = Query(
+        False, description="模板无劳务公司时需传 true 才拉 service_providers"
+    ),
+    refresh: bool = Query(False, description="true 时跳过本地缓存，重新拉取 OTWS"),
+    db: Session = Depends(get_db),
+):
+    """级联拉取补派遣表单下拉（不全量列出无关选项）。"""
+    settings = get_settings()
+    if settings.portal_provider.lower() != "otws" and not settings.otws_bearer_token:
+        raise HTTPException(
+            status_code=400,
+            detail="Set PORTAL_PROVIDER=otws and OTWS_BEARER_TOKEN in .env",
+        )
+
+    from app.adapters.otws_client import OtwsClient, OtwsClientError
+    from app.services.dispatch_form_options import fetch_dispatch_form_options
+
+    field_list = [f.strip() for f in fields.split(",") if f.strip()] or None
+    try:
+        data = fetch_dispatch_form_options(
+            OtwsClient(),
+            warehouse_code=warehouse_code.strip(),
+            wp_code=wp_code.strip(),
+            work_type_code=work_type_code.strip(),
+            hr_supplier_id=hr_supplier_id.strip(),
+            service_provider_id=service_provider_id.strip(),
+            fields=field_list,
+            need_service_provider=need_service_provider,
+            db=db,
+            refresh=refresh,
+        )
+    except OtwsClientError as exc:
+        raise HTTPException(status_code=502, detail=_upstream_http_detail(exc)) from exc
+    return {"code": 200, "message": "success", "data": data}
+
+
+@router.get("/portal/dispatch/save-rules")
+def portal_dispatch_save_rules():
+    """OTWS tmp_worker_disp/saveOrUpdate 字段说明与入口 URL。"""
+    from app.services.dispatch_save import (
+        dispatch_form_cascade,
+        dispatch_form_sections,
+        dispatch_save_field_docs,
+    )
+
+    settings = get_settings()
+    base = settings.otws_base_url.rstrip("/")
+    return {
+        "code": 200,
+        "message": "success",
+        "data": {
+            "otws_api": "/api/v2/tmp_worker_disp/saveOrUpdate",
+            "arm_api": "/api/v1/ingestion/portal/dispatch/save-or-update",
+            "arm_form_options_api": "/api/v1/ingestion/portal/dispatch/form-options",
+            "dispatch_index_url": f"{base}/employee/temporaryWorkerDispatch/index",
+            "field_docs": dispatch_save_field_docs(),
+            "form_sections": dispatch_form_sections(),
+            "form_cascade": dispatch_form_cascade(),
+            "notes": [
+                "type=add 为新增当日派遣；type=update 需明细 id",
+                "date / effective_date / invalid_date 通常为同一工作日",
+                "worker_id_set 为门户 worker_id 数组，通常仅 1 个",
+                "模板字段可从对比查询 day.dispatch_save.template 预填",
+            ],
+        },
+    }
+
+
+@router.post("/portal/dispatch/save-or-update/parse-curl")
+def portal_dispatch_save_parse_curl(body: PortalDispatchSaveCurlBody):
+    """解析浏览器 saveOrUpdate curl（不调用 OTWS）。"""
+    from app.adapters.otws_client import parse_tmp_worker_disp_save_curl
+
+    try:
+        parsed = parse_tmp_worker_disp_save_curl(body.curl)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"code": 200, "message": "success", "data": parsed}
+
+
+@router.post("/portal/dispatch/save-or-update")
+def portal_dispatch_save_or_update(
+    body: PortalDispatchSaveRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    调用 OTWS POST /api/v2/tmp_worker_disp/saveOrUpdate。
+    与门户「临时工派遣」页 saveOrUpdate 一致。
+    """
+    settings = get_settings()
+    if settings.portal_provider.lower() != "otws" and not settings.otws_bearer_token:
+        raise HTTPException(
+            status_code=400,
+            detail="Set PORTAL_PROVIDER=otws and OTWS_BEARER_TOKEN in .env",
+        )
+
+    from app.adapters.otws_client import (
+        OtwsClient,
+        OtwsClientError,
+        build_tmp_worker_disp_referer,
+        build_tmp_worker_disp_save_body,
+    )
+    from app.services.dispatch_save import merge_dispatch_save_request
+    from app.services.worker_resolve import resolve_portal_worker_id
+
+    merged = merge_dispatch_save_request(
+        work_date=body.work_date,
+        worker_no=body.worker_no,
+        worker_id=body.worker_id,
+        save_type=body.save_type,
+        template=body.template,
+        overrides=body.overrides,
+    )
+    wid = str(merged.get("worker_id") or body.worker_id or "").strip()
+    wno = str(merged.get("worker_no") or body.worker_no or "").strip().upper()
+    if not wid and wno:
+        resolved = resolve_portal_worker_id(
+            wno,
+            start_date=body.work_date,
+            end_date=body.work_date,
+            db=db,
+        )
+        if resolved.worker_id:
+            merged["worker_id"] = resolved.worker_id
+            body.worker_id = resolved.worker_id
+    if not str(merged.get("worker_id") or "").strip():
+        raise HTTPException(
+            status_code=400,
+            detail=f"无法解析 worker_id（工号 {wno or body.worker_no}）",
+        )
+    try:
+        otws_body = build_tmp_worker_disp_save_body(merged)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    referer = build_tmp_worker_disp_referer(base_url=settings.otws_base_url)
+    try:
+        payload = OtwsClient().submit_tmp_worker_disp_save_or_update(
+            otws_body, referer=referer
+        )
+    except OtwsClientError as exc:
+        raise HTTPException(status_code=502, detail=_upstream_http_detail(exc)) from exc
+
+    result = PortalDispatchSaveResult(
         otws_code=payload.get("code"),
         otws_message=str(payload.get("message") or ""),
         otws_data=payload.get("data"),

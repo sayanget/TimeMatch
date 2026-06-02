@@ -61,3 +61,28 @@ class PortalReCheckInResult(BaseModel):
     otws_message: str | None = None
     otws_data: dict | list | str | int | float | bool | None = None
     request_body: dict
+
+
+class PortalDispatchSaveRequest(BaseModel):
+    """
+    OTWS POST /api/v2/tmp_worker_disp/saveOrUpdate — 临时工单日派遣新增/更新。
+
+    template 通常来自对比结果 day.dispatch_save.template；缺失字段可放 overrides。
+    """
+
+    work_date: date
+    worker_no: str
+    worker_id: str | None = None
+    punch_role: Literal["first", "last"] | None = Field(
+        None, description="首卡/末卡入口，仅用于日志"
+    )
+    save_type: Literal["add", "update"] = "add"
+    template: dict = Field(default_factory=dict, description="预填模板（pageList 解析）")
+    overrides: dict = Field(default_factory=dict, description="覆盖 template 中的字段")
+
+
+class PortalDispatchSaveResult(BaseModel):
+    otws_code: int | str | None = None
+    otws_message: str | None = None
+    otws_data: dict | list | str | int | float | bool | None = None
+    request_body: dict

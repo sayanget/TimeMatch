@@ -37,8 +37,13 @@ class Settings(BaseSettings):
     otws_resolve_lookback_days: int = 90
     # 派遣 pageList 用 supplier_employee_number 服务端筛工号（1 次请求即可，勿全量翻页）
     otws_dispatch_resolve_use_worker_no_filter: bool = True
+    # 补派遣下拉选项 SQLite 缓存（命中后不再请求 OTWS）
+    otws_dispatch_options_cache_enabled: bool = True
+    otws_dispatch_options_cache_ttl_seconds: int = 86400
     # 工号→worker_id 内存缓存 TTL（秒），命中后不再请求 OTWS
     otws_identity_memory_ttl_seconds: int = 86400
+    # 启动时从 user_identity_map 预热工号↔worker_id 内存缓存
+    identity_warm_memory_on_startup: bool = True
     # 预览/对比查询结果写入数据库
     query_log_persist_enabled: bool = True
     # 查询时优先读本地库，未命中再请求 OTWS/考勤机

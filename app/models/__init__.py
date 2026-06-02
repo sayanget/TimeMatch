@@ -1,3 +1,4 @@
+from app.models.otws_cache import OtwsOptionsCache
 from app.models.audit import ReconAuditLog
 from app.models.identity import UserIdentityMap, VendorMaster, VendorUserBinding
 from app.models.query_log import IngestionQueryDay, IngestionQueryLog
@@ -14,4 +15,5 @@ __all__ = [
     "PortalWritebackQueue",
     "IngestionQueryLog",
     "IngestionQueryDay",
+    "OtwsOptionsCache",
 ]
