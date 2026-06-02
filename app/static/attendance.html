@@ -960,7 +960,82 @@
     let activeTab = "compare";
     let lastCompareData = null;
     let lastBatchData = null;
+    let lastPortalData = null;
+    let lastZkecoData = null;
     let lastBatchSavedQueryId = null;
+
+    /** 各菜单最近一次查询结果与状态（切换标签时恢复） */
+    const tabCache = {
+      compare: null,
+      batch: null,
+      zkeco: null,
+      portal: null,
+      "portal-sync": null,
+    };
+
+    function cacheTabView(tab, { data, status }) {
+      tabCache[tab] = { data: data ?? tabCache[tab]?.data ?? null, status: status || null };
+    }
+
+    function applyTabStatus(statusEl, status) {
+      if (!status || !statusEl) {
+        statusEl.style.display = "none";
+        return;
+      }
+      statusEl.className = status.className || "";
+      if (status.useInnerHTML) statusEl.innerHTML = status.html || "";
+      else statusEl.textContent = status.text || "";
+      statusEl.style.display = status.visible === false ? "none" : "block";
+    }
+
+    function renderSyncResult(data) {
+      const d = data || {};
+      showResults(
+        `<h2 style="margin:0 0 12px;font-size:1.1rem">同步结果</h2>` +
+          `<pre>${esc(JSON.stringify(d, null, 2))}</pre>`
+      );
+    }
+
+    function restoreTabView(tab) {
+      const cache = tabCache[tab];
+      const results = document.getElementById("results");
+      const status = document.getElementById("status");
+
+      if (!cache || (!cache.data && !cache.status)) {
+        results.innerHTML = "";
+        results.style.display = "none";
+        status.style.display = "none";
+        return;
+      }
+
+      applyTabStatus(status, cache.status);
+
+      if (!cache.data) {
+        results.innerHTML = "";
+        results.style.display = "none";
+        return;
+      }
+
+      switch (tab) {
+        case "compare":
+          renderCompare(cache.data);
+          break;
+        case "batch":
+          renderBatchCompare(cache.data);
+          break;
+        case "portal":
+          renderPortalOnly(cache.data);
+          break;
+        case "zkeco":
+          renderZkecoOnly(cache.data);
+          break;
+        case "portal-sync":
+          renderSyncResult(cache.data);
+          break;
+        default:
+          results.style.display = "none";
+      }
+    }
 
     function isForceRefresh() {
       if (activeTab === "portal-sync") return false;
@@ -1044,6 +1119,14 @@
       status.className = "ok";
       status.textContent = formatQueryStatus(json);
       status.style.display = "block";
+      cacheTabView("compare", {
+        data: json.data,
+        status: {
+          text: formatQueryStatus(json),
+          className: "ok",
+          visible: true,
+        },
+      });
     }
 
     document.querySelectorAll(".tab").forEach((btn) => {
@@ -1053,8 +1136,7 @@
           b.classList.toggle("active", b.dataset.tab === activeTab)
         );
         setFormMode(activeTab);
-        document.getElementById("results").style.display = "none";
-        document.getElementById("status").style.display = "none";
+        restoreTabView(activeTab);
       });
     });
 
@@ -1110,14 +1192,28 @@
           (d.otws_message ? ` · ${esc(d.otws_message)}` : "");
         status.style.display = "block";
 
-        results.style.display = "block";
-        results.innerHTML =
-          `<h2 style="margin:0 0 12px;font-size:1.1rem">同步结果</h2>` +
-          `<pre>${esc(JSON.stringify(d, null, 2))}</pre>`;
+        renderSyncResult(d);
+        cacheTabView("portal-sync", {
+          data: d,
+          status: {
+            html: status.innerHTML,
+            className: status.className,
+            useInnerHTML: true,
+            visible: true,
+          },
+        });
       } catch (err) {
         status.className = "error";
         status.textContent = String(err.message || err);
         status.style.display = "block";
+        cacheTabView("portal-sync", {
+          data: tabCache["portal-sync"]?.data ?? null,
+          status: {
+            text: String(err.message || err),
+            className: "error",
+            visible: true,
+          },
+        });
       } finally {
         btn.disabled = false;
       }
@@ -1170,15 +1266,28 @@
         lastBatchSavedQueryId = json.saved_query_id || null;
         renderBatchCompare(json.data);
         const s = json.data.summary || {};
-        status.className = "ok";
-        status.textContent =
+        const statusText =
           formatQueryStatus(json) +
           ` · ${s.worker_total || 0}人 · 正常${s.worker_ok || 0} · 差异${s.worker_with_issues || 0} · 失败${s.worker_failed || 0}`;
+        status.className = "ok";
+        status.textContent = statusText;
         status.style.display = "block";
+        cacheTabView("batch", {
+          data: json.data,
+          status: { text: statusText, className: "ok", visible: true },
+        });
       } catch (err) {
         status.className = "error";
         status.textContent = "批量对比失败: " + err.message;
         status.style.display = "block";
+        cacheTabView("batch", {
+          data: tabCache.batch?.data ?? null,
+          status: {
+            text: "批量对比失败: " + err.message,
+            className: "error",
+            visible: true,
+          },
+        });
       } finally {
         btn.disabled = false;
       }
@@ -1238,10 +1347,26 @@
         status.className = "ok";
         status.textContent = formatQueryStatus(json);
         status.style.display = "block";
+        cacheTabView(activeTab, {
+          data: json.data,
+          status: {
+            text: formatQueryStatus(json),
+            className: "ok",
+            visible: true,
+          },
+        });
       } catch (err) {
         status.className = "error";
         status.textContent = "查询失败: " + err.message;
         status.style.display = "block";
+        cacheTabView(activeTab, {
+          data: tabCache[activeTab]?.data ?? null,
+          status: {
+            text: "查询失败: " + err.message,
+            className: "error",
+            visible: true,
+          },
+        });
       } finally {
         btn.disabled = false;
       }
@@ -2150,6 +2275,7 @@
     }
 
     function renderPortalOnly(data) {
+      lastPortalData = data;
       let html = `<div class="emp-bar"><div class="emp-name">${esc(data.shifts?.[0]?.employee_name || "—")}</div></div>`;
       for (const s of data.shifts || []) {
         html += `<div class="day-block warn"><div class="day-head"><h3>${esc(s.work_date)}</h3></div><div class="compare-cols">`;
@@ -2160,6 +2286,7 @@
     }
 
     function renderZkecoOnly(data) {
+      lastZkecoData = data;
       let html = `<div class="emp-bar"><div class="emp-name">${esc(data.pivot_row?.EName || "—")}</div>`;
       html += `<div class="meta-item">PIN ${esc(data.pin)}</div></div>`;
       for (const a of data.aggregated_by_day || []) {
