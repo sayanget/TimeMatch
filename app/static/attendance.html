@@ -1,0 +1,2225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ARM 考勤对比</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" />
+  <style>
+    :root {
+      --bg: #0f1419; --card: #1a2332; --card2: #141c28;
+      --border: #2d3a4f; --text: #e7ecf3; --muted: #8b9cb3;
+      --accent: #3b82f6; --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
+      --portal: #38bdf8; --zkeco: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+      background: var(--bg); color: var(--text);
+      margin: 0; padding: 24px; line-height: 1.5;
+    }
+    .wrap { max-width: 1200px; margin: 0 auto; }
+    h1 { font-size: 1.35rem; margin: 0 0 6px; }
+    .sub { color: var(--muted); font-size: 0.88rem; margin-bottom: 18px; }
+    .panel {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 20px; margin-bottom: 20px;
+    }
+    form {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      gap: 14px; align-items: end;
+    }
+    label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
+    input {
+      width: 100%; padding: 9px 11px; border: 1px solid var(--border);
+      border-radius: 8px; background: #0d1117; color: var(--text);
+    }
+    .date-field {
+      position: relative; display: flex; align-items: stretch;
+    }
+    .date-field input.date-picker {
+      padding-right: 36px; cursor: pointer;
+    }
+    .date-field input.date-picker[readonly] { caret-color: transparent; }
+    .date-field .date-open {
+      position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+      width: 30px; height: 30px; border: none; border-radius: 6px;
+      background: transparent; color: var(--muted); cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .date-field .date-open:hover { background: #243044; color: var(--text); }
+    .date-field .date-open svg { width: 16px; height: 16px; }
+
+    .flatpickr-calendar {
+      background: var(--card); border: 1px solid var(--border);
+      box-shadow: 0 12px 40px rgba(0,0,0,0.45);
+    }
+    .flatpickr-months .flatpickr-month,
+    .flatpickr-current-month .flatpickr-monthDropdown-months,
+    .flatpickr-weekdays,
+    span.flatpickr-weekday { background: var(--card); color: var(--text); }
+    .flatpickr-current-month input.cur-year { color: var(--text); }
+    .flatpickr-day { color: var(--text); }
+    .flatpickr-day:hover { background: #243044; border-color: #243044; }
+    .flatpickr-day.today { border-color: var(--accent); }
+    .flatpickr-day.selected,
+    .flatpickr-day.startRange,
+    .flatpickr-day.endRange {
+      background: var(--accent); border-color: var(--accent); color: #fff;
+    }
+    .flatpickr-day.flatpickr-disabled { color: #4b5563; }
+    .flatpickr-months .flatpickr-prev-month,
+    .flatpickr-months .flatpickr-next-month { fill: var(--muted); }
+    .flatpickr-months .flatpickr-prev-month:hover svg,
+    .flatpickr-months .flatpickr-next-month:hover svg { fill: var(--text); }
+    button.primary {
+      padding: 10px 20px; background: var(--accent); color: #fff;
+      border: none; border-radius: 8px; cursor: pointer; font-weight: 600; width: 100%;
+    }
+    button.primary:hover { filter: brightness(1.08); }
+    button.primary:disabled { opacity: 0.55; cursor: not-allowed; }
+    .form-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .form-actions button.primary {
+      width: auto;
+      flex: 1 1 8rem;
+      min-width: 7rem;
+    }
+    .force-refresh-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+      margin: 0;
+      white-space: nowrap;
+    }
+    .force-refresh-label input {
+      width: auto;
+      margin: 0;
+      cursor: pointer;
+      accent-color: var(--accent);
+    }
+    button.secondary {
+      padding: 10px 20px; background: transparent; color: var(--accent);
+      border: 1px solid var(--accent); border-radius: 8px; cursor: pointer;
+      font-weight: 600; width: 100%;
+    }
+    button.secondary:hover { background: rgba(59,130,246,0.12); }
+    button.secondary:disabled { opacity: 0.55; cursor: not-allowed; }
+    #syncForm { display: none; }
+    #syncForm.visible { display: grid; }
+    #queryForm.hidden,
+    #batchForm.hidden { display: none; }
+    #batchForm textarea {
+      width: 100%; min-height: 120px; box-sizing: border-box;
+      font-family: ui-monospace, monospace; font-size: 0.8rem;
+      background: var(--card2); border: 1px solid var(--border);
+      color: var(--text); border-radius: 8px; padding: 10px;
+      resize: vertical;
+    }
+    .batch-summary {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;
+    }
+    .batch-table-wrap { overflow-x: auto; }
+    table.batch-table {
+      width: 100%; border-collapse: collapse; font-size: 0.82rem;
+    }
+    table.batch-table th, table.batch-table td {
+      border: 1px solid var(--border); padding: 8px 10px; text-align: left;
+      vertical-align: top;
+    }
+    table.batch-table th {
+      background: #243044; color: var(--muted); font-weight: 600;
+    }
+    table.batch-table tr:hover td { background: rgba(59,130,246,0.06); }
+    .batch-filter { margin-bottom: 12px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .batch-filter label { font-size: 0.85rem; color: var(--muted); }
+    .portal-brief-cell { min-width: 220px; max-width: 360px; }
+    .portal-day-list { display: flex; flex-direction: column; gap: 0; }
+    .portal-day-line {
+      display: grid;
+      grid-template-columns: 5.8em 1fr;
+      gap: 6px 10px;
+      padding: 6px 0;
+      border-bottom: 1px dashed rgba(45,58,79,0.85);
+      line-height: 1.4;
+    }
+    .portal-day-line:last-child { border-bottom: none; padding-bottom: 0; }
+    .portal-day-line:first-child { padding-top: 0; }
+    .portal-day-date {
+      font-weight: 600;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+    .portal-day-body { font-size: 0.8rem; }
+    .portal-day-times {
+      color: var(--portal);
+      font-family: ui-monospace, "Cascadia Code", monospace;
+      font-size: 0.78rem;
+    }
+    .portal-day-line.is-missing .portal-day-times { color: var(--muted); }
+    .btn-link {
+      background: none; border: none; color: var(--accent);
+      cursor: pointer; font-size: 0.82rem; padding: 0;
+    }
+    .btn-link:hover { text-decoration: underline; }
+    .sync-hint {
+      font-size: 0.82rem; color: var(--muted); margin: 0 0 12px;
+      padding: 10px 12px; border-radius: 8px; background: rgba(56,189,248,0.06);
+      border: 1px solid rgba(56,189,248,0.2);
+    }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    .tab {
+      padding: 8px 16px; border-radius: 8px; border: 1px solid var(--border);
+      background: transparent; color: var(--muted); cursor: pointer;
+    }
+    .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    #status { margin-top: 14px; padding: 10px 14px; border-radius: 8px; display: none; font-size: 0.9rem; }
+    #status.error { display: block; background: #3f1d1d; border: 1px solid #7f2d2d; }
+    #status.ok { display: block; background: #1a2e1a; border: 1px solid #2d5a2d; }
+    #results { display: none; }
+
+    .emp-bar {
+      display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: baseline;
+      padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 16px;
+    }
+    .emp-name { font-size: 1.2rem; font-weight: 600; }
+    .meta-item { font-size: 0.88rem; color: var(--muted); }
+    .meta-item strong { color: var(--text); }
+
+    .summary-chips { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+    .chip-stat {
+      padding: 8px 14px; border-radius: 8px; background: var(--card2);
+      border: 1px solid var(--border); font-size: 0.85rem;
+    }
+    .chip-stat.ok { border-color: #166534; color: #86efac; }
+    .chip-stat.warn { border-color: #92400e; color: #fcd34d; }
+    .chip-stat.err { border-color: #991b1b; color: #fca5a5; }
+
+    .day-block {
+      border: 1px solid var(--border); border-radius: 10px;
+      margin-bottom: 16px; overflow: hidden;
+    }
+    .day-block.ok { border-left: 4px solid var(--ok); }
+    .day-block.warn { border-left: 4px solid var(--warn); }
+    .day-block.error { border-left: 4px solid var(--err); }
+    .day-block.partial { border-left: 4px solid var(--err); }
+
+    .day-head {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 12px 16px; background: var(--card2);
+      border-bottom: 1px solid var(--border);
+    }
+    .day-head h3 { margin: 0; font-size: 1rem; white-space: nowrap; }
+    .day-head-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    .day-recheck-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .tag {
+      display: inline-block; padding: 2px 8px; border-radius: 4px;
+      font-size: 0.7rem; font-weight: 600;
+    }
+    .tag.ok { background: #14532d; color: #86efac; }
+    .tag.warn { background: #422006; color: #fcd34d; }
+    .tag.err {
+      background: #7f1d1d;
+      color: #fecaca;
+      border: 1px solid #ef4444;
+      box-shadow: 0 0 0 1px rgba(239,68,68,0.25);
+    }
+
+    .compare-cols {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 0;
+    }
+    @media (max-width: 720px) { .compare-cols { grid-template-columns: 1fr; } }
+
+    .col-side { padding: 14px 16px; }
+    .col-side.portal { border-right: 1px solid var(--border); background: rgba(56,189,248,0.04); }
+    .col-side.zkeco { background: rgba(167,139,250,0.04); }
+    .col-title {
+      font-size: 0.75rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.05em; margin-bottom: 10px;
+    }
+    .col-title.portal { color: var(--portal); }
+    .col-title.zkeco { color: var(--zkeco); }
+
+    .kv { display: grid; grid-template-columns: 88px 1fr; gap: 4px 8px; font-size: 0.85rem; margin-bottom: 4px; }
+    .kv .k { color: var(--muted); }
+    .kv .v { font-variant-numeric: tabular-nums; }
+    .kv .v.diff { color: var(--warn); font-weight: 600; }
+
+    .punch-list { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+    .punch-list li {
+      padding: 4px 8px; border-radius: 6px; background: #243044;
+      font-size: 0.8rem; font-variant-numeric: tabular-nums;
+    }
+
+    .diff-box.sign-sheet-alert {
+      background: rgba(245,158,11,0.12);
+      border: 1px solid #92400e;
+      color: #fcd34d;
+      font-size: 0.88rem;
+      margin-bottom: 12px;
+    }
+
+    .diff-box {
+      padding: 10px 16px; background: rgba(239,68,68,0.08);
+      border-top: 1px solid var(--border); font-size: 0.85rem;
+    }
+    .diff-box ul { margin: 0; padding-left: 18px; color: #fecaca; }
+    .diff-box.empty { background: rgba(34,197,94,0.06); color: #86efac; }
+
+    .empty-side { color: var(--muted); font-size: 0.9rem; font-style: italic; }
+
+    /* —— 上下班对比 UI —— */
+    .legend {
+      display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center;
+      padding: 10px 14px; margin-bottom: 18px; border-radius: 8px;
+      background: var(--card2); border: 1px solid var(--border); font-size: 0.8rem;
+    }
+    .legend-item { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+    .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+    .legend-dot.portal { background: var(--portal); }
+    .legend-dot.zkeco { background: var(--zkeco); }
+    .legend-dot.ok { background: var(--ok); }
+    .legend-dot.warn { background: var(--warn); }
+    .legend-dot.disp { background: #2dd4bf; }
+
+    .dispatch-banner {
+      margin-bottom: 16px; padding: 12px 14px; border-radius: 8px;
+      border: 1px solid var(--border); background: rgba(45,212,191,0.06);
+      font-size: 0.88rem;
+    }
+    .dispatch-banner .row { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 6px; }
+    .dispatch-banner .row span { color: var(--muted); }
+    .dispatch-banner .row strong { color: var(--text); }
+
+    .dispatch-strip {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+      padding: 10px 14px; margin-bottom: 12px; border-radius: 8px;
+      border: 1px solid var(--border); font-size: 0.85rem;
+    }
+    .dispatch-strip.confirmed {
+      background: rgba(34,197,94,0.08); border-color: #166534;
+    }
+    .dispatch-strip.flag_only {
+      background: rgba(245,158,11,0.08); border-color: #92400e;
+    }
+    .dispatch-strip.none {
+      background: rgba(239,68,68,0.06); border-color: #991b1b;
+    }
+    .disp-badge {
+      font-weight: 700; font-size: 0.78rem; padding: 3px 10px; border-radius: 6px;
+    }
+    .dispatch-strip.confirmed .disp-badge { background: #14532d; color: #86efac; }
+    .dispatch-strip.flag_only .disp-badge { background: #422006; color: #fcd34d; }
+    .dispatch-strip.none .disp-badge { background: #450a0a; color: #fca5a5; }
+    .disp-meta { color: var(--muted); }
+    .disp-meta strong { color: var(--text); font-weight: 500; }
+
+    .day-body { padding: 16px; }
+
+    .clock-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px;
+    }
+    @media (max-width: 640px) { .clock-grid { grid-template-columns: 1fr; } }
+
+    .clock-card {
+      border-radius: 10px; border: 1px solid var(--border); overflow: hidden;
+      background: #0d1117;
+    }
+    .clock-card.match { border-color: #166534; }
+    .clock-card.mismatch { border-color: #b45309; }
+    .clock-card.missing { border-color: #991b1b; }
+
+    .clock-card-head {
+      padding: 8px 12px; font-size: 0.78rem; font-weight: 600;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .clock-card-head.in { background: rgba(56,189,248,0.12); color: var(--portal); }
+    .clock-card-head.out { background: rgba(167,139,250,0.12); color: var(--zkeco); }
+
+    .clock-card-body { padding: 12px; }
+    .clock-duo {
+      display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center;
+    }
+    .clock-side { text-align: center; }
+    .clock-side .lbl { font-size: 0.68rem; color: var(--muted); margin-bottom: 4px; }
+    .clock-side .time {
+      font-size: 1.65rem; font-weight: 700; font-variant-numeric: tabular-nums;
+      letter-spacing: 0.02em;
+    }
+    .clock-side.portal .time { color: var(--portal); }
+    .clock-side.zkeco .time { color: var(--zkeco); }
+    .clock-side .sub { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+
+    .clock-mid {
+      text-align: center; min-width: 56px;
+    }
+    .diff-badge {
+      display: inline-block; padding: 4px 10px; border-radius: 20px;
+      font-size: 0.75rem; font-weight: 600;
+    }
+    .diff-badge.ok { background: #14532d; color: #86efac; }
+    .diff-badge.warn { background: #422006; color: #fcd34d; }
+    .diff-badge.na { background: #243044; color: var(--muted); }
+
+    .hours-bar {
+      display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px;
+      padding: 10px 14px; border-radius: 8px; background: var(--card2);
+      border: 1px solid var(--border); font-size: 0.85rem;
+    }
+    .hours-bar span strong { font-variant-numeric: tabular-nums; }
+
+    .timeline-wrap {
+      margin-top: 4px; padding: 12px 8px 8px;
+      border-radius: 8px; background: var(--card2); border: 1px solid var(--border);
+    }
+    .timeline-wrap h4 {
+      margin: 0 0 8px; font-size: 0.75rem; color: var(--muted); font-weight: 500;
+    }
+    .timeline-rail {
+      position: relative; height: 44px; margin: 0 8px 20px;
+      background: linear-gradient(90deg, #1e293b 0%, #0f172a 100%);
+      border-radius: 6px; border: 1px solid var(--border);
+    }
+    .timeline-rail::before, .timeline-rail::after {
+      content: attr(data-start) "        " attr(data-end);
+      position: absolute; bottom: -18px; font-size: 0.65rem; color: var(--muted);
+      font-variant-numeric: tabular-nums; white-space: pre;
+    }
+    .timeline-rail::before { left: 0; }
+    .timeline-rail::after { right: 0; content: attr(data-end); }
+
+    .tl-marker {
+      position: absolute; top: 50%; transform: translate(-50%, -50%);
+      width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff;
+      cursor: default; z-index: 2;
+    }
+    .tl-marker.portal { background: var(--portal); }
+    .tl-marker.zkeco { background: var(--zkeco); width: 10px; height: 10px; }
+    .tl-marker:hover::after {
+      content: attr(data-tip);
+      position: absolute; bottom: 130%; left: 50%; transform: translateX(-50%);
+      white-space: nowrap; background: #0d1117; border: 1px solid var(--border);
+      padding: 4px 8px; border-radius: 6px; font-size: 0.7rem; color: var(--text);
+      z-index: 10;
+    }
+
+    .punch-strip {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;
+    }
+    .punch-strip .p {
+      font-size: 0.75rem; padding: 3px 8px; border-radius: 6px;
+      background: #243044; font-variant-numeric: tabular-nums;
+    }
+    .punch-strip .p.borrowed-out,
+    .punch-list li.borrowed-out {
+      border: 1px dashed var(--zkeco);
+      background: rgba(167,139,250,0.12);
+    }
+    .borrowed-tag {
+      margin-left: 4px; font-size: 0.65rem; color: var(--zkeco); font-weight: 600;
+    }
+    .borrowed-out-hint {
+      margin: 6px 0 0; font-size: 0.72rem; color: var(--muted);
+    }
+
+    pre {
+      background: #0d1117; padding: 12px; border-radius: 8px;
+      overflow: auto; font-size: 0.72rem; max-height: 240px; border: 1px solid var(--border);
+    }
+    .export-bar { margin-bottom: 16px; display: flex; gap: 10px; flex-wrap: wrap; }
+    .export-bar button { width: auto; min-width: 140px; }
+
+    .workflow-banner {
+      margin-bottom: 16px; padding: 14px 16px; border-radius: 10px;
+      border: 1px solid #92400e; background: rgba(245,158,11,0.1);
+      font-size: 0.88rem; line-height: 1.55;
+    }
+    .workflow-banner h4 { margin: 0 0 8px; font-size: 0.95rem; color: #fcd34d; }
+    .workflow-banner ol { margin: 8px 0 0 1.2rem; padding: 0; color: var(--muted); }
+    .workflow-banner .actions { margin-top: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
+    .workflow-banner button { width: auto; min-width: 160px; }
+
+    .action-card {
+      padding: 14px 16px; margin-bottom: 12px; border-radius: 8px;
+      border: 1px solid #92400e; background: rgba(245,158,11,0.08);
+    }
+    .action-card .hint { font-weight: 600; color: #fcd34d; margin-bottom: 8px; }
+    .action-card ol { margin: 0 0 10px 1.1rem; padding: 0; font-size: 0.85rem; color: var(--muted); }
+    .action-card button { width: auto; font-size: 0.82rem; padding: 6px 12px; }
+
+    .coverage-bar {
+      display: flex; flex-wrap: wrap; gap: 10px 16px; padding: 10px 14px;
+      margin-bottom: 12px; border-radius: 8px; background: var(--card2);
+      border: 1px solid var(--border); font-size: 0.85rem;
+    }
+    .coverage-item { display: flex; align-items: center; gap: 6px; }
+    .coverage-item .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+    }
+    .coverage-item.ok .dot { background: var(--ok); }
+    .coverage-item.miss .dot { background: var(--err); }
+    .coverage-item.warn .dot { background: var(--warn); }
+
+    .punch-section { margin-top: 4px; margin-bottom: 12px; }
+    .punch-section-title {
+      margin: 0 0 10px; font-size: 0.8rem; color: var(--muted);
+      font-weight: 600; letter-spacing: 0.04em;
+    }
+    .punch-summary {
+      display: flex; flex-wrap: wrap; gap: 12px 20px;
+      font-size: 0.85rem; color: var(--muted); margin-bottom: 10px;
+    }
+    .punch-summary strong { color: var(--text); }
+
+    .punch-slots {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+      max-width: 420px;
+    }
+    @media (max-width: 720px) {
+      .punch-slots { grid-template-columns: repeat(2, 1fr); }
+    }
+    .punch-slot {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 8px;
+      text-align: center;
+      min-height: 72px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: rgba(255,255,255,0.02);
+    }
+    .punch-slot.filled {
+      border-color: #166534;
+      background: rgba(34,197,94,0.08);
+    }
+    .punch-slot.empty {
+      border-style: dashed;
+      border-color: #92400e;
+      background: rgba(251,191,36,0.06);
+    }
+    .punch-slot .slot-no {
+      font-size: 0.68rem;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+    }
+    .punch-slot .slot-src {
+      margin-left: 4px;
+      font-size: 0.62rem;
+      color: var(--portal);
+    }
+    .punch-slot .slot-time {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--zkeco);
+    }
+    .btn-recheck {
+      appearance: none;
+      border: 1px dashed #ef4444;
+      background: rgba(239,68,68,0.08);
+      color: #fca5a5;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-block;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .btn-recheck:hover { background: rgba(239,68,68,0.16); border-color: #f87171; }
+    .btn-recheck-head {
+      width: auto;
+      padding: 4px 10px;
+      font-size: 0.72rem;
+      white-space: nowrap;
+    }
+    .recheck-hint {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin: 0 0 10px;
+    }
+
+    .recheck-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 16px;
+    }
+    .recheck-modal-backdrop.open { display: flex; }
+    .recheck-modal {
+      width: min(420px, 100%);
+      background: #1a1f2e;
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 14px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+      padding: 20px 22px;
+    }
+    .recheck-modal h3 {
+      margin: 0 0 6px;
+      font-size: 1.05rem;
+    }
+    .recheck-modal .recheck-sub {
+      margin: 0 0 16px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .recheck-modal label {
+      display: block;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin: 0 0 4px;
+    }
+    .recheck-modal input,
+    .recheck-modal select,
+    .recheck-modal textarea {
+      width: 100%;
+      box-sizing: border-box;
+      margin: 0 0 12px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(0,0,0,0.25);
+      color: inherit;
+      font: inherit;
+    }
+    .recheck-modal textarea { min-height: 56px; resize: vertical; }
+    .recheck-modal-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+      margin-top: 4px;
+    }
+    .recheck-modal-actions button {
+      appearance: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 0.88rem;
+      cursor: pointer;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(255,255,255,0.06);
+      color: inherit;
+    }
+    .recheck-modal-actions button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #0b1020;
+      font-weight: 600;
+    }
+    .recheck-modal-actions button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .recheck-modal-error {
+      display: none;
+      margin: 0 0 12px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(239,68,68,0.12);
+      border: 1px solid rgba(239,68,68,0.35);
+      color: #fca5a5;
+      font-size: 0.82rem;
+    }
+    .recheck-modal-error.show { display: block; }
+    .recheck-portal-link {
+      display: block;
+      margin-top: 10px;
+      font-size: 0.76rem;
+      color: var(--muted);
+      text-align: center;
+    }
+    .recheck-portal-link a { color: var(--accent); }
+    .recheck-date-wrap.hidden { display: none; }
+    .recheck-date-hint {
+      font-size: 0.74rem;
+      color: var(--warn);
+      margin: -6px 0 12px;
+      line-height: 1.4;
+    }
+
+    .links { margin-top: 12px; font-size: 0.85rem; }
+    .links a { color: var(--accent); margin-right: 16px; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="panel">
+      <h1>劳务考勤核对 · 门户 vs 考勤机</h1>
+      <p class="sub" style="margin-top:-4px">
+        <span id="authBadge" style="color:var(--muted)">鉴权检测中…</span>
+        · <a href="/login" style="color:var(--accent)">重新登录 / 更新凭证</a>
+      </p>
+      <div class="tabs">
+        <button type="button" class="tab active" data-tab="compare">对比</button>
+        <button type="button" class="tab" data-tab="batch">批量核对</button>
+        <button type="button" class="tab" data-tab="zkeco">仅考勤机</button>
+        <button type="button" class="tab" data-tab="portal">仅门户</button>
+        <button type="button" class="tab" data-tab="portal-sync">门户同步</button>
+      </div>
+
+      <form id="batchForm" class="hidden">
+        <div style="grid-column: 1 / -1">
+          <label for="batch_worker_nos">工号列表（每行一个，或逗号分隔）</label>
+          <textarea id="batch_worker_nos" placeholder="WE013207&#10;WE013191&#10;WE026778"></textarea>
+        </div>
+        <div>
+          <label for="batch_start_date">开始日期</label>
+          <div class="date-field">
+            <input id="batch_start_date" class="date-picker" type="text" placeholder="点击选择日期" readonly required />
+            <button type="button" class="date-open" data-for="batch_start_date" title="打开日历" aria-label="批量开始日期">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </button>
+          </div>
+        </div>
+        <div>
+          <label for="batch_end_date">结束日期</label>
+          <div class="date-field">
+            <input id="batch_end_date" class="date-picker" type="text" placeholder="点击选择日期" readonly required />
+            <button type="button" class="date-open" data-for="batch_end_date" title="打开日历" aria-label="批量结束日期">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="primary" id="btnBatchQuery">批量对比</button>
+          <label class="force-refresh-label">
+            <input type="checkbox" class="force-refresh-cb" />
+            强制刷新
+          </label>
+        </div>
+      </form>
+
+      <form id="queryForm">
+        <div>
+          <label for="pin">工号 PIN</label>
+          <input id="pin" value="WE013207" required />
+        </div>
+        <div>
+          <label for="worker_id">门户 worker_id（可选）</label>
+          <input id="worker_id" value="" placeholder="留空则按工号自动解析" />
+        </div>
+        <div>
+          <label for="start_date">开始日期</label>
+          <div class="date-field">
+            <input id="start_date" class="date-picker" type="text" placeholder="点击选择日期" readonly required />
+            <button type="button" class="date-open" data-for="start_date" title="打开日历" aria-label="选择开始日期">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </button>
+          </div>
+        </div>
+        <div>
+          <label for="end_date">结束日期</label>
+          <div class="date-field">
+            <input id="end_date" class="date-picker" type="text" placeholder="点击选择日期" readonly required />
+            <button type="button" class="date-open" data-for="end_date" title="打开日历" aria-label="选择结束日期">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="primary" id="btnQuery">对比查询</button>
+          <label class="force-refresh-label">
+            <input type="checkbox" class="force-refresh-cb" />
+            强制刷新
+          </label>
+        </div>
+      </form>
+
+      <form id="syncForm">
+        <div>
+          <label for="sync_start_date">同步开始</label>
+          <div class="date-field">
+            <input id="sync_start_date" class="date-picker" type="text" placeholder="点击选择" readonly required />
+            <button type="button" class="date-open" data-for="sync_start_date" title="打开日历" aria-label="同步开始日期">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </button>
+          </div>
+        </div>
+        <div>
+          <label for="sync_end_date">同步结束</label>
+          <div class="date-field">
+            <input id="sync_end_date" class="date-picker" type="text" placeholder="点击选择" readonly required />
+            <button type="button" class="date-open" data-for="sync_end_date" title="打开日历" aria-label="同步结束日期">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </button>
+          </div>
+        </div>
+        <div>
+          <label for="warehouse_code">仓库 warehouse_code</label>
+          <input id="warehouse_code" value="8" required />
+        </div>
+        <div>
+          <label for="wp_code">工作点 wp_code（可选）</label>
+          <input id="wp_code" value="" placeholder="留空=全部" />
+        </div>
+        <div>
+          <label for="work_group">班组 work_group（可选）</label>
+          <input id="work_group" value="" placeholder="留空=全部" />
+        </div>
+        <div>
+          <label for="sync_pin">限定工号（可选）</label>
+          <input id="sync_pin" placeholder="留空=仓库全员" />
+        </div>
+        <div>
+          <label for="sync_worker_id">限定 worker_id（可选）</label>
+          <input id="sync_worker_id" placeholder="留空则按工号解析或全员" />
+        </div>
+        <div>
+          <button type="submit" class="secondary" id="btnSync">触发门户同步</button>
+        </div>
+      </form>
+      <div class="links">
+        <a href="/docs" target="_blank">API 文档</a>
+        <a href="/health" target="_blank">健康检查</a>
+      </div>
+      <div id="status"></div>
+    </div>
+    <div id="results" class="panel"></div>
+  </div>
+
+  <div id="recheckModalBackdrop" class="recheck-modal-backdrop" aria-hidden="true">
+    <div class="recheck-modal" role="dialog" aria-labelledby="recheckModalTitle">
+      <h3 id="recheckModalTitle">补签</h3>
+      <p class="recheck-sub" id="recheckModalSub"></p>
+      <div id="recheckModalError" class="recheck-modal-error"></div>
+      <label for="recheckAttendanceId">门户考勤 ID</label>
+      <input id="recheckAttendanceId" type="text" placeholder="attendance/page 返回的 id" />
+      <div id="recheckDateWrap" class="recheck-date-wrap hidden">
+        <label for="recheckDate">补签日期</label>
+        <input id="recheckDate" class="date-picker" type="text" placeholder="选择补签日期" readonly />
+        <p class="recheck-date-hint" id="recheckDateHint"></p>
+      </div>
+      <label for="recheckTime">补签时间</label>
+      <input id="recheckTime" type="time" step="60" required />
+      <label for="recheckReason">补签原因</label>
+      <select id="recheckReason" required></select>
+      <label for="recheckRemark">备注（可选）</label>
+      <textarea id="recheckRemark" placeholder="留空即可"></textarea>
+      <div class="recheck-modal-actions">
+        <button type="button" id="recheckModalCancel">取消</button>
+        <button type="button" class="primary" id="recheckModalSubmit">提交补签</button>
+      </div>
+      <div class="recheck-portal-link" id="recheckPortalLinkWrap"></div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/zh.js"></script>
+  <script>
+    (async function gateAuth() {
+      try {
+        const res = await fetch("/api/v1/auth/readiness");
+        const json = await res.json().catch(() => ({}));
+        const d = json.data || {};
+        const badge = document.getElementById("authBadge");
+        if (!d.ready) {
+          location.replace("/login");
+          return;
+        }
+        const parts = [];
+        if (d.portal?.required && d.portal?.user_name) parts.push("门户 " + d.portal.user_name);
+        else if (d.portal?.required) parts.push("门户 OK");
+        if (d.zkeco?.required) parts.push("考勤机 OK");
+        if (badge) badge.textContent = parts.join(" · ") || "鉴权有效";
+      } catch (_) {
+        location.replace("/login");
+      }
+    })();
+    const fpOpts = {
+      locale: "zh",
+      dateFormat: "Y-m-d",
+      allowInput: false,
+      disableMobile: true,
+      monthSelectorType: "static",
+    };
+
+    /** 解析 API 响应；非 JSON（如 Internal Server Error 纯文本）时给出可读错误 */
+    async function parseApiJson(res) {
+      const text = await res.text();
+      if (!text) return { ok: res.ok, json: {} };
+      try {
+        return { ok: res.ok, json: JSON.parse(text) };
+      } catch {
+        const snippet = text.replace(/\s+/g, " ").slice(0, 120);
+        const err = new Error(
+          res.ok ? "服务器返回非 JSON 响应" : snippet || res.statusText || `HTTP ${res.status}`
+        );
+        err.httpStatus = res.status;
+        throw err;
+      }
+    }
+
+    function apiErrorDetail(json, res) {
+      const d = json?.detail;
+      if (typeof d === "string" && d.trim()) return d;
+      if (Array.isArray(d)) {
+        return d.map((x) => x.msg || x.message || JSON.stringify(x)).join("；");
+      }
+      if (d && typeof d === "object" && d.message) return String(d.message);
+      if (json?.message) return String(json.message);
+      if (res?.status) return `HTTP ${res.status}`;
+      return "请求失败";
+    }
+
+    const fpStart = flatpickr("#start_date", {
+      ...fpOpts,
+      defaultDate: "2026-05-24",
+      onChange(_dates, str) {
+        fpEnd.set("minDate", str || null);
+        const endVal = fpEnd.input.value;
+        if (str && endVal && endVal < str) fpEnd.setDate(str, true);
+      },
+    });
+    const fpEnd = flatpickr("#end_date", {
+      ...fpOpts,
+      defaultDate: "2026-05-25",
+      minDate: "2026-05-24",
+    });
+    const fpSyncStart = flatpickr("#sync_start_date", {
+      ...fpOpts,
+      defaultDate: "2026-05-25",
+      onChange(_dates, str) {
+        fpSyncEnd.set("minDate", str || null);
+        const endVal = fpSyncEnd.input.value;
+        if (str && endVal && endVal < str) fpSyncEnd.setDate(str, true);
+      },
+    });
+    const fpSyncEnd = flatpickr("#sync_end_date", {
+      ...fpOpts,
+      defaultDate: "2026-05-27",
+      minDate: "2026-05-25",
+    });
+    const fpBatchStart = flatpickr("#batch_start_date", {
+      ...fpOpts,
+      defaultDate: "2026-05-24",
+      onChange(_sel, str) {
+        const endVal = fpBatchEnd.input.value;
+        if (str && endVal && endVal < str) fpBatchEnd.setDate(str, true);
+      },
+    });
+    const fpBatchEnd = flatpickr("#batch_end_date", {
+      ...fpOpts,
+      defaultDate: "2026-05-26",
+      minDate: "2026-05-24",
+    });
+    const fpRecheckDate = flatpickr("#recheckDate", { ...fpOpts });
+    const fpById = {
+      start_date: fpStart,
+      end_date: fpEnd,
+      sync_start_date: fpSyncStart,
+      sync_end_date: fpSyncEnd,
+      batch_start_date: fpBatchStart,
+      batch_end_date: fpBatchEnd,
+      recheckDate: fpRecheckDate,
+    };
+
+    document.querySelectorAll(".date-open").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-for");
+        const fp = fpById[id];
+        if (!fp) return;
+        if (fp.isOpen) fp.close();
+        else fp.open();
+      });
+    });
+
+    function setFormMode(tab) {
+      const sync = tab === "portal-sync";
+      const batch = tab === "batch";
+      document.getElementById("queryForm").classList.toggle("hidden", sync || batch);
+      document.getElementById("batchForm").classList.toggle("hidden", !batch);
+      document.getElementById("syncForm").classList.toggle("visible", sync);
+    }
+
+    let activeTab = "compare";
+    let lastCompareData = null;
+    let lastBatchData = null;
+    let lastBatchSavedQueryId = null;
+
+    function isForceRefresh() {
+      if (activeTab === "portal-sync") return false;
+      const root =
+        activeTab === "batch"
+          ? document.getElementById("batchForm")
+          : document.getElementById("queryForm");
+      return !!root?.querySelector(".force-refresh-cb:checked");
+    }
+
+    function appendForceRefresh(params) {
+      if (isForceRefresh()) params.set("force_refresh", "true");
+      return params;
+    }
+
+    function formatQueryStatus(json) {
+      if (json.from_cache) return json.saved_query_id ? `#${json.saved_query_id}` : "OK";
+      return json.saved_query_id ? `#${json.saved_query_id}` : "OK";
+    }
+
+    function workerToCompareData(batch, worker) {
+      if (!batch || !worker) return null;
+      return {
+        pin: worker.pin || worker.worker_no,
+        worker_no: worker.worker_no,
+        worker_id: worker.worker_id,
+        employee_name: worker.employee_name || "",
+        start_date: batch.start_date,
+        end_date: batch.end_date,
+        fetch_end_date: batch.fetch_end_date,
+        query_extend_days: batch.query_extend_days,
+        summary: worker.summary || {},
+        days: worker.days || [],
+        dispatch_error: worker.dispatch_error,
+        worker_resolve_source: worker.worker_resolve_source,
+        from_batch_cache: true,
+        batch_id: batch.batch_id,
+      };
+    }
+
+    async function openBatchWorkerDetail(batch, workerNo) {
+      const status = document.getElementById("status");
+      const key = String(workerNo || "").trim().toUpperCase();
+      if (!key) return;
+
+      const start = batch.start_date || fpBatchStart.input.value;
+      const end = batch.end_date || fpBatchEnd.input.value;
+      if (!start || !end) {
+        status.className = "error";
+        status.textContent = "缺少日期区间";
+        status.style.display = "block";
+        return;
+      }
+
+      status.className = "";
+      status.textContent = isForceRefresh()
+        ? "正在从系统拉取单人对比…"
+        : "正在查询（优先本地库）…";
+      status.style.display = "block";
+
+      const q = appendForceRefresh(
+        new URLSearchParams({
+          pin: key,
+          start_date: start,
+          end_date: end,
+          worker_no: key,
+        })
+      );
+      const res = await fetch("/api/v1/ingestion/compare/preview?" + q);
+      const { ok, json } = await parseApiJson(res);
+      if (!ok) throw new Error(apiErrorDetail(json, res));
+
+      document.querySelector('.tab[data-tab="compare"]')?.click();
+      document.getElementById("pin").value = key;
+      if (json.data.worker_id) {
+        document.getElementById("worker_id").value = json.data.worker_id;
+      }
+      fpStart.setDate(start, true);
+      fpEnd.setDate(end, true);
+      renderCompare(json.data);
+      status.className = "ok";
+      status.textContent = formatQueryStatus(json);
+      status.style.display = "block";
+    }
+
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeTab = btn.dataset.tab;
+        document.querySelectorAll(".tab").forEach((b) =>
+          b.classList.toggle("active", b.dataset.tab === activeTab)
+        );
+        setFormMode(activeTab);
+        document.getElementById("results").style.display = "none";
+        document.getElementById("status").style.display = "none";
+      });
+    });
+
+    document.getElementById("syncForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("btnSync");
+      const status = document.getElementById("status");
+      const results = document.getElementById("results");
+      status.style.display = "none";
+      results.style.display = "none";
+      btn.disabled = true;
+
+      const start = fpSyncStart.input.value;
+      const end = fpSyncEnd.input.value;
+      if (!start || !end) {
+        status.className = "error";
+        status.textContent = "请选择同步开始和结束日期";
+        status.style.display = "block";
+        btn.disabled = false;
+        return;
+      }
+
+      const body = {
+        start_date: start,
+        end_date: end,
+        warehouse_code: document.getElementById("warehouse_code").value.trim(),
+        wp_code: document.getElementById("wp_code").value.trim(),
+        work_group: document.getElementById("work_group").value.trim(),
+      };
+      const syncPin = document.getElementById("sync_pin").value.trim();
+      const syncWid = document.getElementById("sync_worker_id").value.trim();
+      if (syncPin) body.worker_no = syncPin;
+      if (syncWid) body.worker_id = syncWid;
+
+      try {
+        const res = await fetch("/api/v1/ingestion/portal/sync-attendance", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const { ok, json } = await parseApiJson(res);
+        if (!ok) {
+          throw new Error(apiErrorDetail(json, res));
+        }
+        const d = json.data;
+        status.className = "ok";
+        status.innerHTML =
+          `门户同步已提交：${esc(d.start_date)} ~ ${esc(d.end_date)}，` +
+          `仓库 ${esc(d.warehouse_code)}，` +
+          (d.worker_id_list?.length
+            ? `人员 ${esc(d.worker_id_list.join(", "))}`
+            : "范围：仓库全员") +
+          (d.otws_message ? ` · ${esc(d.otws_message)}` : "");
+        status.style.display = "block";
+
+        results.style.display = "block";
+        results.innerHTML =
+          `<h2 style="margin:0 0 12px;font-size:1.1rem">同步结果</h2>` +
+          `<pre>${esc(JSON.stringify(d, null, 2))}</pre>`;
+      } catch (err) {
+        status.className = "error";
+        status.textContent = String(err.message || err);
+        status.style.display = "block";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("batchForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("btnBatchQuery");
+      const status = document.getElementById("status");
+      const results = document.getElementById("results");
+      status.style.display = "none";
+      results.style.display = "none";
+      btn.disabled = true;
+
+      const raw = document.getElementById("batch_worker_nos").value.trim();
+      const start = fpBatchStart.input.value;
+      const end = fpBatchEnd.input.value;
+      if (!raw) {
+        status.className = "error";
+        status.textContent = "请输入至少一个工号";
+        status.style.display = "block";
+        btn.disabled = false;
+        return;
+      }
+      if (!start || !end) {
+        status.className = "error";
+        status.textContent = "请选择开始和结束日期";
+        status.style.display = "block";
+        btn.disabled = false;
+        return;
+      }
+
+      const worker_nos = raw.split(/[\s,;，；]+/).filter(Boolean);
+      try {
+        status.className = "";
+        status.textContent = `正在批量对比 ${worker_nos.length} 人，请稍候…`;
+        status.style.display = "block";
+        const res = await fetch("/api/v1/ingestion/compare/batch/preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            worker_nos,
+            start_date: start,
+            end_date: end,
+            force_refresh: isForceRefresh(),
+          }),
+        });
+        const { ok, json } = await parseApiJson(res);
+        if (!ok) throw new Error(apiErrorDetail(json, res));
+        lastBatchSavedQueryId = json.saved_query_id || null;
+        renderBatchCompare(json.data);
+        const s = json.data.summary || {};
+        status.className = "ok";
+        status.textContent =
+          formatQueryStatus(json) +
+          ` · ${s.worker_total || 0}人 · 正常${s.worker_ok || 0} · 差异${s.worker_with_issues || 0} · 失败${s.worker_failed || 0}`;
+        status.style.display = "block";
+      } catch (err) {
+        status.className = "error";
+        status.textContent = "批量对比失败: " + err.message;
+        status.style.display = "block";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("queryForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("btnQuery");
+      const status = document.getElementById("status");
+      const results = document.getElementById("results");
+      status.style.display = "none";
+      results.style.display = "none";
+      btn.disabled = true;
+
+      const pin = document.getElementById("pin").value.trim();
+      const workerId = document.getElementById("worker_id").value.trim();
+      const start = fpStart.input.value;
+      const end = fpEnd.input.value;
+      if (!start || !end) {
+        status.className = "error";
+        status.textContent = "请选择开始和结束日期";
+        status.style.display = "block";
+        btn.disabled = false;
+        return;
+      }
+
+      let url;
+      if (activeTab === "compare") {
+        const q = appendForceRefresh(
+          new URLSearchParams({ pin, start_date: start, end_date: end, worker_no: pin })
+        );
+        url = `/api/v1/ingestion/compare/preview?${q}`;
+      } else if (activeTab === "portal") {
+        const q = appendForceRefresh(
+          new URLSearchParams({ start_date: start, end_date: end, worker_no: pin })
+        );
+        if (workerId) q.set("worker_id", workerId);
+        url = `/api/v1/ingestion/portal/preview?${q}`;
+      } else {
+        const q = appendForceRefresh(
+          new URLSearchParams({
+            pin,
+            start_date: start,
+            end_date: end,
+          })
+        );
+        url = `/api/v1/ingestion/zkeco/preview?${q}`;
+      }
+
+      try {
+        const res = await fetch(url);
+        const { ok, json } = await parseApiJson(res);
+        if (!ok) throw new Error(apiErrorDetail(json, res));
+        if (activeTab === "compare") renderCompare(json.data);
+        else if (activeTab === "portal") renderPortalOnly(json.data);
+        else renderZkecoOnly(json.data);
+        status.className = "ok";
+        status.textContent = formatQueryStatus(json);
+        status.style.display = "block";
+      } catch (err) {
+        status.className = "error";
+        status.textContent = "查询失败: " + err.message;
+        status.style.display = "block";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    /** 补签弹窗上下文（当前选中的日 / 打卡格） */
+    let recheckContext = null;
+    let recheckReasonsCache = null;
+
+    function extractHm(value) {
+      if (value == null || value === "") return "";
+      const s = String(value);
+      if (s.includes("T")) {
+        const d = new Date(s);
+        if (!isNaN(d)) {
+          const pad = (n) => String(n).padStart(2, "0");
+          return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        }
+      }
+      const m = /(\d{1,2}):(\d{2})/.exec(s);
+      if (m) return `${m[1].padStart(2, "0")}:${m[2]}`;
+      return "";
+    }
+
+    function formatLocalDate(d) {
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+
+    function addDaysIso(isoDate, days) {
+      const d = new Date(`${isoDate}T12:00:00`);
+      if (isNaN(d)) return isoDate;
+      d.setDate(d.getDate() + days);
+      return formatLocalDate(d);
+    }
+
+    function isOffWorkRecheck(slot) {
+      return (
+        (slot?.re_check_in_type || "") === "OFF_WORK" || slot?.role === "last"
+      );
+    }
+
+    function suggestRecheckDate(day, slot) {
+      if (slot?.suggested_check_in_date) {
+        return String(slot.suggested_check_in_date).slice(0, 10);
+      }
+      const workDate = String(day?.work_date || "").slice(0, 10);
+      if (!isOffWorkRecheck(slot)) return workDate;
+
+      const p = day?.portal || {};
+      const z = day?.zkeco || {};
+
+      for (const iso of [p.shift_end, p.cal_off_work_time, z.last_punch]) {
+        if (!iso) continue;
+        const d = new Date(iso);
+        if (!isNaN(d)) {
+          const local = formatLocalDate(d);
+          if (local !== workDate) return local;
+        }
+      }
+
+      const onHm = extractHm(p.shift_start) || extractHm(p.on_work_time);
+      const offHm =
+        extractHm(p.shift_end) ||
+        extractHm(p.off_work_time) ||
+        suggestRecheckTime(day, slot);
+      if (onHm && offHm && offHm < onHm) return addDaysIso(workDate, 1);
+      const offH = parseInt(String(offHm).split(":")[0], 10);
+      if (!isNaN(offH) && offH < 12) return addDaysIso(workDate, 1);
+      return workDate;
+    }
+
+    function getRecheckCheckInDate() {
+      if (!recheckContext) return "";
+      if (isOffWorkRecheck(recheckContext.slot)) {
+        return fpRecheckDate.input.value || recheckContext.check_in_date;
+      }
+      return recheckContext.attend_work_date || recheckContext.check_in_date;
+    }
+
+    function configureRecheckDatePicker(day, slot) {
+      const wrap = document.getElementById("recheckDateWrap");
+      const hint = document.getElementById("recheckDateHint");
+      const workDate = String(day?.work_date || "").slice(0, 10);
+      const isOff = isOffWorkRecheck(slot);
+
+      wrap.classList.toggle("hidden", !isOff);
+      if (!isOff) return workDate;
+
+      const suggested = suggestRecheckDate(day, slot);
+      fpRecheckDate.set("minDate", addDaysIso(workDate, -1));
+      fpRecheckDate.set("maxDate", addDaysIso(workDate, 2));
+      fpRecheckDate.setDate(suggested, true);
+
+      if (suggested !== workDate) {
+        hint.textContent = `考勤工作日 ${workDate}，夜班末卡多在次日（已预选 ${suggested}），请确认实际打卡日期。`;
+      } else {
+        hint.textContent = `考勤工作日 ${workDate}。若末卡在次日凌晨，请将日期改为次日。`;
+      }
+      return suggested;
+    }
+
+    function suggestRecheckTime(day, slot) {
+      const p = day?.portal || {};
+      const z = day?.zkeco || {};
+      const isOn =
+        (slot?.re_check_in_type || "") === "ON_WORK" || slot?.role === "first";
+      if (isOn) {
+        return (
+          extractHm(p.shift_start) ||
+          extractHm(p.on_work_time) ||
+          extractHm(z.first_punch) ||
+          "08:00"
+        );
+      }
+      return (
+        extractHm(p.shift_end) ||
+        extractHm(p.off_work_time) ||
+        extractHm(z.last_punch) ||
+        "17:00"
+      );
+    }
+
+    async function loadRecheckReasons(data) {
+      const fromData = data?.portal_recheck?.reasons;
+      if (Array.isArray(fromData) && fromData.length) return fromData;
+      if (recheckReasonsCache?.length) return recheckReasonsCache;
+      const res = await fetch("/api/v1/ingestion/portal/recheck-in-reasons");
+      const { ok, json } = await parseApiJson(res);
+      if (!ok) throw new Error(apiErrorDetail(json, res));
+      recheckReasonsCache = json.reasons || [];
+      return recheckReasonsCache;
+    }
+
+    function resolveRecheckWorkerIds(data, day) {
+      const disp = data?.dispatch || {};
+      const p = day?.portal || {};
+      const wid = String(
+        p.portal_person_id || data?.worker_id || disp.worker_id || ""
+      ).trim();
+      const wno = String(p.worker_no || data?.worker_no || disp.worker_no || "")
+        .trim()
+        .toUpperCase();
+      return { worker_id: wid || null, worker_no: wno || null };
+    }
+
+    function closeRecheckModal() {
+      recheckContext = null;
+      const backdrop = document.getElementById("recheckModalBackdrop");
+      backdrop.classList.remove("open");
+      backdrop.setAttribute("aria-hidden", "true");
+      document.getElementById("recheckModalError").classList.remove("show");
+    }
+
+    async function openRecheckModal(day, slot, data) {
+      const attId = String(
+        slot?.portal_attendance_id ||
+          day?.portal?.portal_attendance_id ||
+          ""
+      ).trim();
+      const checkInType =
+        slot?.re_check_in_type ||
+        (slot?.role === "last" ? "OFF_WORK" : "ON_WORK");
+      const slotLabel =
+        slot?.label || (checkInType === "OFF_WORK" ? "末打卡" : "首打卡");
+
+      recheckContext = {
+        day,
+        slot,
+        data,
+        attendance_id: attId,
+        check_in_type: checkInType,
+        attend_work_date: String(day?.work_date || "").slice(0, 10),
+        check_in_date: String(day?.work_date || "").slice(0, 10),
+      };
+
+      const suggestedDate = configureRecheckDatePicker(day, slot);
+      if (isOffWorkRecheck(slot)) {
+        recheckContext.check_in_date = suggestedDate;
+      }
+
+      document.getElementById("recheckModalTitle").textContent = `补签 · ${slotLabel}`;
+      document.getElementById("recheckModalSub").textContent =
+        `${data?.employee_name || ""} · 工号 ${data?.worker_no || "—"} · 考勤日 ${recheckContext.attend_work_date}`;
+      const attInput = document.getElementById("recheckAttendanceId");
+      attInput.value = attId;
+      attInput.readOnly = !!attId;
+      attInput.placeholder = attId ? "" : "无记录时可手动填写或先门户同步";
+      document.getElementById("recheckTime").value = suggestRecheckTime(day, slot);
+      document.getElementById("recheckRemark").value = "";
+
+      const errEl = document.getElementById("recheckModalError");
+      errEl.classList.remove("show");
+      errEl.textContent = "";
+
+      const submitBtn = document.getElementById("recheckModalSubmit");
+      submitBtn.disabled = false;
+      if (!attId) {
+        errEl.textContent =
+          "当日暂无门户考勤 ID，可先「门户同步」后重查，或在上方手动填写 ID。";
+        errEl.classList.add("show");
+      }
+
+      const reasonSel = document.getElementById("recheckReason");
+      reasonSel.innerHTML = "";
+      try {
+        const reasons = await loadRecheckReasons(data);
+        if (!reasons.length) {
+          reasonSel.innerHTML =
+            '<option value="忘记打卡">忘记打卡</option>';
+        } else {
+          for (const r of reasons) {
+            const opt = document.createElement("option");
+            opt.value = r;
+            opt.textContent = r;
+            reasonSel.appendChild(opt);
+          }
+        }
+      } catch (err) {
+        reasonSel.innerHTML = '<option value="忘记打卡">忘记打卡</option>';
+        errEl.textContent = "补签原因列表加载失败，已使用默认原因。";
+        errEl.classList.add("show");
+      }
+
+      const portalUrl = buildPortalRecheckUrl(data, day, slot);
+      document.getElementById("recheckPortalLinkWrap").innerHTML =
+        `也可 <a href="${esc(portalUrl)}" target="_blank" rel="noopener">在 OTWS 门户补签</a>`;
+
+      const backdrop = document.getElementById("recheckModalBackdrop");
+      backdrop.classList.add("open");
+      backdrop.setAttribute("aria-hidden", "false");
+    }
+
+    async function submitRecheckModal() {
+      if (!recheckContext) return;
+      const errEl = document.getElementById("recheckModalError");
+      const submitBtn = document.getElementById("recheckModalSubmit");
+      const status = document.getElementById("status");
+
+      const attId = document.getElementById("recheckAttendanceId").value.trim();
+      const timeVal = document.getElementById("recheckTime").value;
+      const reason = document.getElementById("recheckReason").value.trim();
+      const remark = document.getElementById("recheckRemark").value.trim();
+      const checkInDate = getRecheckCheckInDate();
+
+      if (!attId) {
+        errEl.textContent = "缺少门户考勤 ID";
+        errEl.classList.add("show");
+        return;
+      }
+      if (!checkInDate) {
+        errEl.textContent = "请选择补签日期";
+        errEl.classList.add("show");
+        return;
+      }
+      if (!timeVal) {
+        errEl.textContent = "请选择补签时间";
+        errEl.classList.add("show");
+        return;
+      }
+      if (!reason) {
+        errEl.textContent = "请选择补签原因";
+        errEl.classList.add("show");
+        return;
+      }
+
+      const { worker_id, worker_no } = resolveRecheckWorkerIds(
+        recheckContext.data,
+        recheckContext.day
+      );
+      const body = {
+        attendance_id: attId,
+        check_in_date: checkInDate,
+        check_in_time: timeVal,
+        check_in_type: recheckContext.check_in_type,
+        reason,
+        remark,
+      };
+      if (worker_id) body.worker_id = worker_id;
+      if (worker_no) body.worker_no = worker_no;
+
+      submitBtn.disabled = true;
+      errEl.classList.remove("show");
+      try {
+        const res = await fetch("/api/v1/ingestion/portal/re-check-in", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const { ok, json } = await parseApiJson(res);
+        if (!ok) throw new Error(apiErrorDetail(json, res));
+
+        const fromBatch = recheckContext.data?.from_batch_cache;
+        closeRecheckModal();
+        status.className = "ok";
+        status.textContent =
+          (json.data?.otws_message || "补签已提交") +
+          " · 正在刷新对比…";
+        status.style.display = "block";
+
+        if (document.getElementById("queryForm") && !fromBatch) {
+          document.getElementById("queryForm").requestSubmit();
+        }
+      } catch (err) {
+        errEl.textContent = String(err.message || err);
+        errEl.classList.add("show");
+      } finally {
+        submitBtn.disabled = false;
+      }
+    }
+
+    document.getElementById("recheckModalCancel")?.addEventListener("click", closeRecheckModal);
+    document.getElementById("recheckModalSubmit")?.addEventListener("click", submitRecheckModal);
+    document.getElementById("recheckModalBackdrop")?.addEventListener("click", (e) => {
+      if (e.target.id === "recheckModalBackdrop") closeRecheckModal();
+    });
+
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest(".btn-recheck");
+      if (!btn || !btn.closest("#results") || !lastCompareData) return;
+      e.preventDefault();
+      const dayDate = btn.getAttribute("data-recheck-day");
+      const role = btn.getAttribute("data-recheck-role");
+      const day = (lastCompareData.days || []).find((d) => d.work_date === dayDate);
+      if (!day) return;
+      const slots = resolveDayRecheckSlots(day, lastCompareData);
+      const slot =
+        slots.find((s) => s.role === role) ||
+        slots.find((s) => String(s.slot) === btn.getAttribute("data-recheck-slot")) ||
+        {
+          role: role || "first",
+          re_check_in_type: role === "last" ? "OFF_WORK" : "ON_WORK",
+          label: role === "last" ? "末打卡" : "首打卡",
+          portal_attendance_id: day.portal?.portal_attendance_id || "",
+          attend_work_date: String(day.work_date || "").slice(0, 10),
+        };
+      openRecheckModal(day, slot, lastCompareData);
+    });
+
+    /** OTWS 列表页链接（弹窗内备用入口） */
+    function buildPortalRecheckUrl(data, day, slot) {
+      const portalBase = (
+        data?.portal_recheck?.attendance_index_url || "https://otws-us.igofoex.com/attendance/index"
+      ).replace(/\/attendance\/index\/?$/, "");
+      const workDate = String((day && day.work_date) || day || "").slice(0, 10);
+      const q = new URLSearchParams();
+      if (workDate) {
+        q.set("attend_date_start", workDate);
+        q.set("attend_date_end", workDate);
+      }
+      const disp = data?.dispatch || {};
+      const wid = String(
+        (day && day.portal && day.portal.portal_person_id) ||
+          data?.worker_id ||
+          data?.portal_recheck?.dispatch_worker_id ||
+          disp.worker_id ||
+          ""
+      ).trim();
+      const wno = String(
+        (day && day.portal && day.portal.worker_no) ||
+          data?.worker_no ||
+          disp.worker_no ||
+          ""
+      )
+        .trim()
+        .toUpperCase();
+      if (wid) {
+        q.set("worker_id", wid);
+        q.set("worker_id_list", wid);
+      }
+      if (wno) q.set("worker_no", wno);
+      const attId = String(
+        (slot && slot.portal_attendance_id) ||
+          (day && day.portal && day.portal.portal_attendance_id) ||
+          ""
+      ).trim();
+      if (attId) q.set("attendance_id", attId);
+      return `${portalBase}/attendance/index?${q.toString()}`;
+    }
+
+    const BATCH_STATUS_LABEL = {
+      ok: "正常",
+      issues: "有差异",
+      error: "异常",
+      failed: "失败",
+      empty: "无数据",
+    };
+
+    function formatPortalTime(rec, field, calField) {
+      const t = rec[field];
+      if (t) return String(t).slice(0, 16).replace("T", " ");
+      const cal = rec[calField];
+      if (cal) return fmtIsoShort(cal);
+      return "—";
+    }
+
+    function buildPortalDayList(w, batchData) {
+      const p = w.portal || {};
+      const byDate = p.by_work_date || {};
+      let dates = Object.keys(byDate).sort();
+      if (!dates.length && (p.records || []).length) {
+        dates = (p.records || [])
+          .map((r) => String(r.work_date || "").slice(0, 10))
+          .filter(Boolean)
+          .sort();
+      }
+      if (!dates.length) {
+        return '<div class="portal-day-list"><div class="portal-day-line is-missing"><span class="portal-day-date">—</span><span class="portal-day-body"><div class="portal-day-times">— ~ —</div></span></div></div>';
+      }
+      const lines = dates.map((wd) => {
+        const rec = byDate[wd];
+        if (rec) {
+          const on = formatPortalTime(rec, "on_work_time", "cal_on_work_time");
+          const off = formatPortalTime(rec, "off_work_time", "cal_off_work_time");
+          return (
+            `<div class="portal-day-line">` +
+            `<span class="portal-day-date">${esc(wd)}</span>` +
+            `<span class="portal-day-body"><div class="portal-day-times">${esc(on)} ~ ${esc(off)}</div></span>` +
+            `</div>`
+          );
+        }
+        return (
+          `<div class="portal-day-line is-missing">` +
+          `<span class="portal-day-date">${esc(wd)}</span>` +
+          `<span class="portal-day-body"><div class="portal-day-times">— ~ —</div></span>` +
+          `</div>`
+        );
+      });
+      return `<div class="portal-day-list">${lines.join("")}</div>`;
+    }
+
+    function renderBatchCompare(data) {
+      lastBatchData = data;
+      const s = data.summary || {};
+      let html = `<div class="export-bar">`;
+      html += `<button type="button" class="secondary" id="btnExportBatch">导出 Excel</button>`;
+      html += `</div>`;
+      html += `<div class="emp-bar">`;
+      html += `<div class="emp-name">批量核对</div>`;
+      html += `<div class="meta-item">区间 <strong>${esc(data.start_date)} ~ ${esc(data.end_date)}</strong></div>`;
+      html += `<div class="meta-item">工号 <strong>${(data.worker_nos_requested || []).length}</strong> 个</div>`;
+      html += `</div>`;
+      html += `<div class="batch-summary">`;
+      html += `<span class="chip-stat ok">正常 ${s.worker_ok || 0}</span>`;
+      html += `<span class="chip-stat warn">有差异 ${s.worker_with_issues || 0}</span>`;
+      html += `<span class="chip-stat warn">失败 ${s.worker_failed || 0}</span>`;
+      html += `<span class="chip-stat">人日一致 ${s.day_ok || 0}</span>`;
+      html += `<span class="chip-stat warn">人日异常 ${s.day_error || 0}</span>`;
+      html += `<span class="chip-stat">门户记录 ${s.portal_record_days || 0} 人日</span>`;
+      html += `<span class="chip-stat warn">缺门户 ${s.portal_missing_days || 0} 人日</span>`;
+      html += `</div>`;
+      html += `<div class="batch-filter">`;
+      html += `<label><input type="checkbox" id="batchOnlyIssues" /> 仅显示有差异或失败</label>`;
+      html += `<label><input type="checkbox" id="batchOnlyMissingPortal" /> 仅缺门户记录</label>`;
+      html += `</div>`;
+      html += `<div class="batch-table-wrap"><table class="batch-table"><thead><tr>`;
+      html += `<th>工号</th><th>姓名</th><th>状态</th>`;
+      html += `<th>门户天数</th><th>缺门户</th><th>门户考勤（按日）</th>`;
+      html += `<th>异常天数</th><th>操作</th>`;
+      html += `</tr></thead><tbody id="batchTableBody">`;
+      const rows = [];
+
+      for (const w of data.workers || []) {
+        const p = w.portal || {};
+        rows.push({
+          worker_no: w.worker_no,
+          name: w.employee_name || "—",
+          status: w.status,
+          portal_days: p.record_count ?? 0,
+          missing_portal: p.missing_days ?? 0,
+          portal_brief_html: buildPortalDayList(w, data),
+          issue_days: w.issue_days,
+          failed: w.status === "failed",
+          missing_portal_only: (p.missing_days || 0) > 0,
+        });
+      }
+      for (const err of data.errors || []) {
+        rows.push({
+          worker_no: err.worker_no,
+          name: "—",
+          status: "failed",
+          portal_days: 0,
+          missing_portal: 0,
+          portal_brief_html: '<span style="color:var(--muted)">—</span>',
+          issue_days: 0,
+          failed: true,
+          missing_portal_only: false,
+        });
+      }
+      for (const r of rows) {
+        const dataAttrs =
+          `data-status="${esc(r.status)}" data-failed="${r.failed ? "1" : "0"}" ` +
+          `data-has-issues="${r.status !== "ok" && r.status !== "empty" ? "1" : "0"}" ` +
+          `data-missing-portal="${r.missing_portal_only ? "1" : "0"}"`;
+        html += `<tr ${dataAttrs}>`;
+        html += `<td>${esc(r.worker_no)}</td>`;
+        html += `<td>${esc(r.name)}</td>`;
+        html += `<td><span class="tag ${r.status === "ok" ? "ok" : "warn"}">${esc(BATCH_STATUS_LABEL[r.status] || r.status)}</span></td>`;
+        html += `<td>${esc(r.portal_days)}</td>`;
+        html += `<td>${r.missing_portal > 0 ? `<strong style="color:var(--warn)">${esc(r.missing_portal)}</strong>` : esc(r.missing_portal)}</td>`;
+        html += `<td class="portal-brief-cell">${r.portal_brief_html}</td>`;
+        html += `<td>${esc(r.issue_days)}</td>`;
+        html += `<td>`;
+        if (!r.failed && r.worker_no) {
+          html += `<button type="button" class="btn-link btn-batch-detail" data-pin="${esc(r.worker_no)}">单人详情</button>`;
+        } else {
+          html += `—`;
+        }
+        html += `</td></tr>`;
+      }
+      html += `</tbody></table></div>`;
+      showResults(html);
+      document.getElementById("btnExportBatch")?.addEventListener("click", exportBatchExcel);
+      function applyBatchTableFilters() {
+        const onlyIssues = document.getElementById("batchOnlyIssues")?.checked;
+        const onlyMissingPortal = document.getElementById("batchOnlyMissingPortal")?.checked;
+        document.querySelectorAll("#batchTableBody tr").forEach((tr) => {
+          let show = true;
+          if (onlyIssues) {
+            show =
+              tr.getAttribute("data-has-issues") === "1" ||
+              tr.getAttribute("data-failed") === "1";
+          }
+          if (show && onlyMissingPortal) {
+            show = tr.getAttribute("data-missing-portal") === "1";
+          }
+          tr.style.display = show ? "" : "none";
+        });
+      }
+      document.getElementById("batchOnlyIssues")?.addEventListener("change", applyBatchTableFilters);
+      document.getElementById("batchOnlyMissingPortal")?.addEventListener("change", applyBatchTableFilters);
+      document.querySelectorAll(".btn-batch-detail").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const pin = btn.getAttribute("data-pin");
+          if (!pin) return;
+          try {
+            await openBatchWorkerDetail(data, pin);
+          } catch (err) {
+            const status = document.getElementById("status");
+            status.className = "error";
+            status.textContent = "加载单人详情失败: " + err.message;
+            status.style.display = "block";
+          }
+        });
+      });
+    }
+
+    async function exportBatchExcel() {
+      if (!lastBatchData || !(lastBatchData.workers || []).length) {
+        alert("请先执行批量对比");
+        return;
+      }
+      const btn = document.getElementById("btnExportBatch");
+      const status = document.getElementById("status");
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch("/api/v1/ingestion/compare/batch/export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ data: lastBatchData }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || res.statusText);
+        }
+        const blob = await res.blob();
+        const disp = res.headers.get("Content-Disposition") || "";
+        let name = "batch_compare.xlsx";
+        const m = /filename\*=UTF-8''([^;]+)/i.exec(disp);
+        if (m) name = decodeURIComponent(m[1]);
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        status.className = "ok";
+        status.textContent = "导出成功";
+        status.style.display = "block";
+      } catch (err) {
+        status.className = "error";
+        status.textContent = "导出失败: " + err.message;
+        status.style.display = "block";
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function renderCompare(data) {
+      lastCompareData = data;
+
+      let html = `<div class="export-bar">`;
+      html += `<button type="button" class="secondary" id="btnExportCompare">导出 Excel</button>`;
+      html += `</div>`;
+
+      let htmlEmp = `<div class="emp-bar">`;
+      htmlEmp += `<div class="emp-name">${esc(data.employee_name || "—")}</div>`;
+      htmlEmp += `<div class="meta-item">工号 <strong>${esc(data.worker_no)}</strong></div>`;
+      if (data.worker_id) {
+        htmlEmp += `<div class="meta-item">worker_id <strong>${esc(data.worker_id)}</strong></div>`;
+      }
+      htmlEmp += `<div class="meta-item">展示 <strong>${data.start_date} ~ ${data.end_date}</strong></div>`;
+      if (data.fetch_end_date && data.fetch_end_date !== data.end_date) {
+        htmlEmp += `<div class="meta-item">拉数至 ${esc(data.fetch_end_date)} (+${data.query_extend_days || 1}天)</div>`;
+      }
+      htmlEmp += `</div>`;
+      html += htmlEmp;
+
+      for (const day of data.days || []) {
+        html += renderCompareDay(day, data);
+      }
+
+      showResults(html);
+      document.getElementById("btnExportCompare")?.addEventListener("click", exportCompareExcel);
+    }
+
+    function goToPortalSync(data) {
+      document.querySelector('.tab[data-tab="portal-sync"]')?.click();
+      if (data.start_date) fpSyncStart.setDate(data.start_date, true);
+      if (data.end_date) fpSyncEnd.setDate(data.end_date, true);
+      if (data.worker_no) {
+        document.getElementById("sync_pin").value = data.worker_no;
+      }
+      document.getElementById("syncForm")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    async function exportCompareExcel() {
+      if (!lastCompareData || !lastCompareData.days?.length) {
+        alert("请先执行对比查询");
+        return;
+      }
+      const btn = document.getElementById("btnExportCompare");
+      const status = document.getElementById("status");
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch("/api/v1/ingestion/compare/export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ data: lastCompareData }),
+        });
+        if (!res.ok) {
+          const { json: err } = await parseApiJson(res).catch(() => ({ json: {} }));
+          throw new Error(err.detail || res.statusText);
+        }
+        const blob = await res.blob();
+        const disp = res.headers.get("Content-Disposition") || "";
+        let filename = "考勤对比.xlsx";
+        const m = /filename\*=UTF-8''([^;]+)/i.exec(disp);
+        if (m) filename = decodeURIComponent(m[1]);
+        else {
+          const m2 = /filename="([^"]+)"/i.exec(disp);
+          if (m2) filename = m2[1];
+        }
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        status.className = "ok";
+        status.textContent = "已导出: " + filename;
+        status.style.display = "block";
+      } catch (err) {
+        status.className = "error";
+        status.textContent = "导出失败: " + (err.message || err);
+        status.style.display = "block";
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function resolveDayRecheckSlots(day, data) {
+      const workDate = String(day.work_date || "").slice(0, 10);
+      const p = day.portal || {};
+      const existing = day.punch_slots || day.zkeco?.punch_slots;
+      const attId = String(
+        p.portal_attendance_id ||
+          (Array.isArray(existing) ? existing.find((s) => s?.portal_attendance_id)?.portal_attendance_id : "") ||
+          ""
+      ).trim();
+
+      const mk = (slot, role, label, type) => ({
+        slot,
+        role,
+        label,
+        filled: false,
+        re_check_in_type: type,
+        portal_attendance_id: attId,
+        attend_work_date: workDate,
+        suggested_check_in_date: workDate,
+      });
+
+      if (Array.isArray(existing) && existing.length >= 2) {
+        return existing.map((s) => ({
+          ...s,
+          attend_work_date: s.attend_work_date || workDate,
+          portal_attendance_id: s.portal_attendance_id || attId || "",
+        }));
+      }
+      return [
+        mk(1, "first", "首打卡", "ON_WORK"),
+        mk(2, "last", "末打卡", "OFF_WORK"),
+      ];
+    }
+
+    function renderDayRecheckButtons(day, data) {
+      const slots = resolveDayRecheckSlots(day, data);
+      const parts = [];
+      const roles = [
+        { role: "first", label: "首卡补签", type: "ON_WORK" },
+        { role: "last", label: "末卡补签", type: "OFF_WORK" },
+      ];
+      for (const spec of roles) {
+        const s =
+          slots.find((x) => x.role === spec.role) ||
+          slots.find((x) => x.re_check_in_type === spec.type);
+        parts.push(
+          `<button type="button" class="btn-recheck btn-recheck-head" ` +
+            `data-recheck-day="${esc(day.work_date)}" ` +
+            `data-recheck-role="${esc(spec.role)}" ` +
+            `data-recheck-slot="${esc(String(s?.slot ?? ""))}">${spec.label}</button>`
+        );
+      }
+      return `<div class="day-recheck-actions">${parts.join("")}</div>`;
+    }
+
+    function renderCompareDay(day, data) {
+      const st = day.match_status || "ok";
+      const issue = day.issue_code || "ok";
+      const tagMap = {
+        ok: "已覆盖",
+        missing_portal: "待同步",
+        missing_zkeco: "无考勤",
+        portal_abnormal: "异常",
+        empty: "无记录",
+      };
+      const hasZkeco = !!day.zkeco;
+      let tagLabel = tagMap[issue] || (st === "ok" ? "已覆盖" : "待处理");
+      let tagCls = st;
+      if (!hasZkeco || issue === "empty" || issue === "missing_zkeco") {
+        tagCls = "err";
+        if (issue === "empty") tagLabel = "无记录";
+        else if (!hasZkeco) tagLabel = "无考勤记录";
+      }
+      const minPunches = data.min_punches_sign_sheet ?? 4;
+      const punchCount = day.zkeco?.raw_punch_count ?? day.zkeco?.raw_punches?.length ?? 0;
+      const blockCls = tagCls === "err" ? "error" : st;
+
+      let html = `<div class="day-block ${blockCls}">`;
+      html += `<div class="day-head">`;
+      html += `<div class="day-head-left">`;
+      html += `<h3>工作日 ${esc(day.work_date)}</h3>`;
+      html += renderDayRecheckButtons(day, data);
+      html += `</div>`;
+      html += `<span class="tag ${tagCls}">${tagLabel}</span>`;
+      html += `</div>`;
+      html += `<div class="day-body">`;
+
+      if (day.dispatch) {
+        html += renderDispatchStrip(day.dispatch);
+      }
+
+      const slots = day.punch_slots || day.zkeco?.punch_slots;
+      const showPunchSlots = Array.isArray(slots) && slots.length > 0;
+
+      html += renderPunchRecords(day, data, { showPunchSlots, slots, minPunches, punchCount, hasZkeco });
+
+      html += `</div></div>`;
+      return html;
+    }
+
+    function renderPunchRecords(day, data, ctx) {
+      ctx = ctx || {};
+      const z = day.zkeco;
+      const minPunches = ctx.minPunches ?? data?.min_punches_sign_sheet ?? 4;
+      const punchCount = ctx.punchCount ?? z?.raw_punch_count ?? z?.raw_punches?.length ?? 0;
+      const slots = ctx.slots || day.punch_slots || z?.punch_slots;
+      const showSlots = ctx.showPunchSlots ?? (Array.isArray(slots) && slots.length > 0);
+      if (!showSlots && !z) return "";
+
+      const signMin = z?.sign_sheet_min_punches ?? minPunches;
+      let html = `<div class="punch-section">`;
+      if (showSlots) {
+        html += `<h4 class="punch-section-title">首末打卡（考勤机 ${punchCount} 次 / 签到表 ${signMin} 次）</h4>`;
+      } else {
+        html += `<h4 class="punch-section-title">考勤打卡记录 (${punchCount} 次)</h4>`;
+      }
+
+      if (showSlots) {
+        const gridCls = "punch-slots";
+        html += `<div class="${gridCls}">`;
+        slots.forEach((s) => {
+          const slotLabel = esc(s.label || (s.role === "last" ? "末打卡" : "首打卡"));
+          if (s.filled) {
+            html += `<div class="punch-slot filled">`;
+            html += `<span class="slot-no">${slotLabel}<span class="slot-src">门户</span></span>`;
+            html += `<span class="slot-time">${esc(fmtIsoShort(s.punch_iso))}</span>`;
+            html += `</div>`;
+          } else {
+            html += `<div class="punch-slot empty">`;
+            html += `<span class="slot-no">${slotLabel} · 待补签</span>`;
+            html += `</div>`;
+          }
+        });
+        if (z?.raw_punches?.length) {
+          html += `<div class="timeline-wrap"><h4>考勤机全部打卡 (${punchCount})</h4><div class="punch-strip">`;
+          html += renderPunchStripHtml(z.raw_punches, z.borrowed_out_punch);
+          html += `</div>`;
+          html += `</div>`;
+        }
+        html += `</div>`;
+      } else if (punchCount === 0) {
+        return "";
+      } else {
+        if (z.first_punch || z.last_punch) {
+          html += `<div class="punch-summary">`;
+          if (z.first_punch) {
+            html += `<span>首卡 <strong>${esc(fmtIsoShort(z.first_punch))}</strong></span>`;
+          }
+          if (z.last_punch) {
+            html += `<span>末卡 <strong>${esc(fmtIsoShort(z.last_punch))}</strong></span>`;
+          }
+          if (z.span_hours != null) {
+            html += `<span>跨度 <strong>${esc(z.span_hours)} h</strong></span>`;
+          }
+          html += `</div>`;
+        }
+        if (z.raw_punches?.length) {
+          html += `<div class="timeline-wrap"><div class="punch-strip">`;
+          html += renderPunchStripHtml(z.raw_punches, z.borrowed_out_punch);
+          html += `</div>`;
+          html += `</div>`;
+        }
+      }
+      html += `</div>`;
+      return html;
+    }
+
+    function renderDispatchStrip(d) {
+      const st = d.status || "none";
+      let html = `<div class="dispatch-strip ${esc(st)}">`;
+      html += `<span class="disp-badge">${esc(d.label || "派遣")}</span>`;
+      if (d.dispatched || st === "confirmed") {
+        const parts = [];
+        if (d.work_shift_name) parts.push(`<strong>${esc(d.work_shift_name)}</strong>`);
+        if (d.work_type_name) parts.push(`<strong>${esc(d.work_type_name)}</strong>`);
+        if (d.wp_code_name) parts.push(`<strong>${esc(d.wp_code_name)}</strong>`);
+        if (d.work_group_name) parts.push(`<strong>${esc(d.work_group_name)}</strong>`);
+        if (d.hr_supplier_name) parts.push(`<strong>${esc(d.hr_supplier_name)}</strong>`);
+        if (d.pricing_proposal_name) parts.push(`<strong>${esc(d.pricing_proposal_name)}</strong>`);
+        if (d.effective_date) parts.push(`<strong>${esc(d.effective_date)}</strong>`);
+        html += `<span class="disp-meta">${parts.join(" · ")}</span>`;
+      }
+      html += `</div>`;
+      return html;
+    }
+
+    function renderTimeline(tl) {
+      const events = tl.events || [];
+      if (!events.length) return "";
+      const start = events[0].hm;
+      const end = events[events.length - 1].hm;
+      let html = `<div class="timeline-wrap"><h4>时间轴对照 ${esc(tl.range_label || "")}</h4>`;
+      html += `<div class="timeline-rail" data-start="${esc(start)}" data-end="${esc(end)}">`;
+      for (const e of events) {
+        const tip = `${e.label} ${e.hm}`;
+        html += `<span class="tl-marker ${e.source}" style="left:${e.pos_pct}%" data-tip="${esc(tip)}" title="${esc(tip)}"></span>`;
+      }
+      html += `</div></div>`;
+      return html;
+    }
+
+    function renderPortalCol(p) {
+      let html = `<div class="col-side portal"><div class="col-title portal">门户 OTWS</div>`;
+      if (!p) {
+        html += `<p class="empty-side">无记录</p></div>`;
+        return html;
+      }
+      html += kv("状态", p.attend_status + (p.abnormal_cause ? ` · ${p.abnormal_cause}` : ""));
+      html += kv("班次", p.work_shift_name || "—");
+      html += kv("确认工时", `${p.plan_hours} h`);
+      html += kv("上班", p.on_work_time || "—");
+      html += kv("下班", p.off_work_time || "—");
+      html += kv("计算上班", fmtIsoShort(p.shift_start));
+      html += kv("计算下班", fmtIsoShort(p.shift_end));
+      html += `</div>`;
+      return html;
+    }
+
+    function renderZkecoCol(z) {
+      let html = `<div class="col-side zkeco"><div class="col-title zkeco">考勤机 ZKTeco</div>`;
+      if (!z) {
+        html += `<p class="empty-side">无记录</p></div>`;
+        return html;
+      }
+      html += kv("首卡", fmtIsoShort(z.first_punch));
+      html += kv("末卡", fmtIsoShort(z.last_punch));
+      html += kv("跨度工时", z.span_hours ? `${z.span_hours} h` : "—");
+      html += kv("打卡次数", `${z.raw_punch_count} 次`);
+      html += kv("用餐打卡", z.has_meal_punch ? "有" : "无");
+      if (z.raw_punches && z.raw_punches.length) {
+        html += `<div class="k" style="margin-top:8px">全部打卡</div><ul class="punch-list">`;
+        html += renderPunchListHtml(z.raw_punches, z.borrowed_out_punch);
+        html += `</ul>`;
+      }
+      html += `</div>`;
+      return html;
+    }
+
+    function renderPortalOnly(data) {
+      let html = `<div class="emp-bar"><div class="emp-name">${esc(data.shifts?.[0]?.employee_name || "—")}</div></div>`;
+      for (const s of data.shifts || []) {
+        html += `<div class="day-block warn"><div class="day-head"><h3>${esc(s.work_date)}</h3></div><div class="compare-cols">`;
+        html += renderPortalCol(s);
+        html += `</div></div>`;
+      }
+      showResults(html);
+    }
+
+    function renderZkecoOnly(data) {
+      let html = `<div class="emp-bar"><div class="emp-name">${esc(data.pivot_row?.EName || "—")}</div>`;
+      html += `<div class="meta-item">PIN ${esc(data.pin)}</div></div>`;
+      for (const a of data.aggregated_by_day || []) {
+        html += `<div class="day-block warn"><div class="day-head"><h3>${esc(a.work_date)}</h3></div><div class="compare-cols">`;
+        html += renderZkecoCol(a);
+        html += `</div></div>`;
+      }
+      showResults(html);
+    }
+
+    function kv(key, val) {
+      return `<div class="kv"><span class="k">${esc(key)}</span><span class="v">${esc(val ?? "—")}</span></div>`;
+    }
+
+    function renderPunchStripHtml(rawPunches, borrowedIso) {
+      let html = "";
+      (rawPunches || []).forEach((iso) => {
+        const borrowed = borrowedIso && iso === borrowedIso;
+        const cls = borrowed ? "p borrowed-out" : "p";
+        const title = borrowed
+          ? ' title="次日首卡，推断为当日下班"'
+          : "";
+        const tag = borrowed ? '<span class="borrowed-tag">下班</span>' : "";
+        html += `<span class="${cls}"${title}>${esc(fmtIsoShort(iso))}${tag}</span>`;
+      });
+      return html;
+    }
+
+    function renderPunchListHtml(rawPunches, borrowedIso) {
+      let html = "";
+      (rawPunches || []).forEach((iso) => {
+        const borrowed = borrowedIso && iso === borrowedIso;
+        const cls = borrowed ? "borrowed-out" : "";
+        const tag = borrowed ? ' <span class="borrowed-tag">下班</span>' : "";
+        html += `<li class="${cls}">${esc(fmtIsoShort(iso))}${tag}</li>`;
+      });
+      return html;
+    }
+
+    function fmtIsoShort(iso) {
+      if (!iso) return "—";
+      const d = new Date(iso);
+      if (isNaN(d)) return iso;
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function showResults(html) {
+      const el = document.getElementById("results");
+      el.innerHTML = html;
+      el.style.display = "block";
+    }
+
+    function esc(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+  </script>
+</body>
+</html>

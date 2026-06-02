@@ -1,0 +1,16 @@
+.env
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+
+# 本地 SQLite
+arm_dev.db
+arm_dev.db-*
+
+# 临时调试文件
+tmp_*.json

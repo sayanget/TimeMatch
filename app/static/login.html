@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>登录 · 劳务考勤核对</title>
+  <style>
+    :root {
+      --bg: #0f1419; --card: #1a2332; --border: #2d3a4f;
+      --text: #e7ecf3; --muted: #8b9cb3; --accent: #3b82f6;
+      --portal: #38bdf8; --zkeco: #a78bfa;
+      --ok: #22c55e; --err: #ef4444; --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+      background: var(--bg); color: var(--text); padding: 24px 16px 48px;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    h1 { margin: 0 0 6px; font-size: 1.4rem; }
+    .sub { color: var(--muted); font-size: 0.88rem; margin: 0 0 24px; line-height: 1.5; }
+
+    .stepper {
+      display: flex; gap: 0; margin-bottom: 24px;
+      border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    }
+    .stepper-item {
+      flex: 1; padding: 14px 16px; background: #141c28;
+      border-right: 1px solid var(--border); font-size: 0.82rem;
+    }
+    .stepper-item:last-child { border-right: none; }
+    .stepper-item .label { color: var(--muted); font-size: 0.72rem; margin-bottom: 4px; }
+    .stepper-item .state { font-weight: 600; }
+    .stepper-item.done { background: rgba(34,197,94,0.08); }
+    .stepper-item.done .state { color: var(--ok); }
+    .stepper-item.warn .state { color: var(--warn); }
+    .stepper-item.err .state { color: var(--err); }
+
+    .step-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 22px 24px; margin-bottom: 20px;
+    }
+    .step-card.done { border-color: rgba(34,197,94,0.45); }
+    .step-head {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 12px; margin-bottom: 16px;
+    }
+    .step-head h2 { margin: 0; font-size: 1.05rem; }
+    .step-head .badge {
+      font-size: 0.72rem; padding: 4px 10px; border-radius: 999px;
+      border: 1px solid var(--border); color: var(--muted); white-space: nowrap;
+    }
+    .step-head .badge.ok { color: var(--ok); border-color: rgba(34,197,94,0.5); background: rgba(34,197,94,0.1); }
+    .step-head .badge.warn { color: var(--warn); border-color: rgba(245,158,11,0.5); background: rgba(245,158,11,0.08); }
+
+    .inner-tabs { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
+    .inner-tabs button {
+      padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: transparent; color: var(--muted); cursor: pointer; font-size: 0.8rem;
+    }
+    .inner-tabs button.active {
+      background: rgba(59,130,246,0.12); border-color: var(--accent); color: var(--text);
+    }
+    .pane { display: none; }
+    .pane.active { display: block; }
+
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 6px; }
+    input, textarea {
+      width: 100%; padding: 10px 12px; margin-bottom: 14px;
+      border: 1px solid var(--border); border-radius: 8px;
+      background: #141c28; color: var(--text); font-size: 0.9rem;
+    }
+    textarea { min-height: 120px; font-family: ui-monospace, monospace; font-size: 0.75rem; resize: vertical; }
+    button.primary {
+      width: 100%; padding: 12px; border: none; border-radius: 8px;
+      background: var(--accent); color: #fff; font-weight: 600; cursor: pointer;
+    }
+    button.primary:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.secondary {
+      width: 100%; padding: 10px; margin-bottom: 8px;
+      background: #243044; border: 1px solid var(--border); color: var(--text);
+      border-radius: 8px; cursor: pointer;
+    }
+    .hint { font-size: 0.78rem; color: var(--muted); margin: -6px 0 14px; line-height: 1.45; }
+    .row { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; font-size: 0.82rem; color: var(--muted); }
+    .row input { width: auto; margin: 0; }
+
+    .status {
+      margin-top: 14px; padding: 12px; border-radius: 8px; font-size: 0.85rem; display: none;
+    }
+    .status.ok { display: block; background: rgba(34,197,94,0.12); border: 1px solid #166534; color: #86efac; }
+    .status.err { display: block; background: rgba(239,68,68,0.1); border: 1px solid #7f2d2d; color: #fca5a5; }
+    .status.info { display: block; background: rgba(59,130,246,0.1); border: 1px solid #1e40af; color: #93c5fd; }
+
+    .enter-bar {
+      position: sticky; bottom: 0; margin-top: 8px; padding: 16px 0 0;
+      background: linear-gradient(transparent, var(--bg) 24%);
+    }
+    .enter-bar .primary.enter { background: var(--ok); font-size: 1rem; padding: 14px; }
+    .enter-hint { text-align: center; font-size: 0.78rem; color: var(--muted); margin-top: 10px; }
+
+    #qrBox {
+      text-align: center; padding: 16px; background: #141c28;
+      border: 1px solid var(--border); border-radius: 10px; margin-bottom: 14px;
+    }
+    #qrBox img { max-width: 100%; width: 320px; border-radius: 8px; background: #fff; }
+    #qrLoading { padding: 40px 16px; color: var(--muted); }
+    #qrStatus { font-size: 0.85rem; color: var(--muted); margin-top: 10px; min-height: 1.2em; }
+    pre.preview {
+      display: none; margin-top: 12px; padding: 12px; background: #141c28;
+      border: 1px solid var(--border); border-radius: 8px;
+      font-size: 0.75rem; overflow: auto; max-height: 180px; white-space: pre-wrap;
+    }
+    .step-card[data-step="portal"] h2 { color: var(--portal); }
+    .step-card[data-step="zkeco"] h2 { color: var(--zkeco); }
+    .valid-banner {
+      padding: 12px 14px; border-radius: 8px; margin-bottom: 14px;
+      background: rgba(34,197,94,0.1); border: 1px solid rgba(34,197,94,0.35);
+      font-size: 0.85rem; color: #86efac;
+    }
+    .reconfig-btn {
+      margin-top: 8px; padding: 6px 12px; font-size: 0.78rem;
+      background: transparent; border: 1px solid var(--border); color: var(--muted);
+      border-radius: 6px; cursor: pointer;
+    }
+    .reconfig-btn:hover { color: var(--text); border-color: var(--muted); }
+    #bootOverlay {
+      position: fixed; inset: 0; background: rgba(15,20,25,0.92);
+      display: flex; align-items: center; justify-content: center; z-index: 99;
+      font-size: 0.95rem; color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div id="bootOverlay">正在验证已有凭证…</div>
+  <div class="wrap">
+    <h1>登录配置</h1>
+    <p class="sub">若 <code>.env</code> 中已有凭证将<strong>自动验证</strong>；仅失效项需重新登录，有效项无需重复更换参数。</p>
+
+    <div class="stepper">
+      <div class="stepper-item" id="stepPortal">
+        <div class="label">步骤 1</div>
+        <div class="state">门户 OTWS</div>
+      </div>
+      <div class="stepper-item" id="stepZkeco">
+        <div class="label">步骤 2</div>
+        <div class="state">考勤机 ZKTeco</div>
+      </div>
+    </div>
+
+    <!-- 门户 -->
+    <section class="step-card" id="cardPortal" data-step="portal">
+      <div class="step-head">
+        <div>
+          <h2>1. 门户 OTWS</h2>
+          <p class="hint" style="margin:6px 0 0">Bearer Token + Session Cookie（attendance/page 可用）</p>
+        </div>
+        <span class="badge warn" id="badgePortal">待配置</span>
+      </div>
+      <div id="portalDetail" class="hint"></div>
+
+      <div id="portalValid" class="valid-banner" style="display:none"></div>
+      <button type="button" class="reconfig-btn" id="btnPortalReconfig" style="display:none">重新配置门户</button>
+
+      <div id="portalForms">
+      <div class="inner-tabs" id="portalTabs">
+        <button type="button" class="inner-tab active" data-pane="qr">飞书扫码</button>
+        <button type="button" class="inner-tab" data-pane="curl">粘贴 curl</button>
+        <button type="button" class="inner-tab" data-pane="password">账号密码</button>
+        <button type="button" class="inner-tab" data-pane="manual">手动填写</button>
+      </div>
+
+      <div id="pane-qr" class="pane active">
+        <p class="hint">打开 GOFO 统一认证，飞书扫码成功后自动抓取 Token / Cookie。</p>
+        <div id="qrBox" style="display:none">
+          <div id="qrLoading">正在打开认证页…</div>
+          <img id="qrImg" alt="二维码" style="display:none" />
+          <div id="qrStatus"></div>
+        </div>
+        <div class="row"><label><input type="checkbox" id="verifyQr" checked /> 保存并校验 attendance/page</label></div>
+        <button type="button" class="primary" id="btnQrStart">生成二维码</button>
+        <button type="button" class="secondary" id="btnQrCancel" style="display:none">取消</button>
+        <button type="button" class="primary" id="btnQrSave" style="display:none;margin-top:8px">保存门户凭证</button>
+      </div>
+
+      <div id="pane-curl" class="pane">
+        <p class="hint">F12 复制 <code>attendance/page</code> 或 <code>current_user_info</code> 的 curl（含 Authorization 与 -b Cookie）。</p>
+        <label for="curlText">curl</label>
+        <textarea id="curlText" placeholder="curl 'https://otws-us.igofoex.com/api/v2/attendance/page' ..."></textarea>
+        <div class="row"><label><input type="checkbox" id="verifyCurl" checked /> 保存并校验</label></div>
+        <button type="button" class="secondary" id="btnParseCurl">解析预览</button>
+        <button type="button" class="primary" id="btnCurl">保存门户凭证</button>
+        <pre id="parsePreview" class="preview"></pre>
+      </div>
+
+      <div id="pane-password" class="pane">
+        <label for="username">账号</label>
+        <input id="username" type="text" autocomplete="username" />
+        <label for="password">密码</label>
+        <input id="password" type="password" autocomplete="current-password" />
+        <div class="row"><label><input type="checkbox" id="verifyPwd" checked /> 保存并校验</label></div>
+        <button type="button" class="primary" id="btnPwd">登录并保存</button>
+      </div>
+
+      <div id="pane-manual" class="pane">
+        <label for="bearer">OTWS_BEARER_TOKEN</label>
+        <input id="bearer" type="text" />
+        <label for="cookie">OTWS_SESSION_COOKIE</label>
+        <textarea id="cookie" style="min-height:72px"></textarea>
+        <div class="row"><label><input type="checkbox" id="verifyManual" checked /> 保存并校验</label></div>
+        <button type="button" class="primary" id="btnManual">保存门户凭证</button>
+      </div>
+      </div>
+    </section>
+
+    <!-- 考勤机 -->
+    <section class="step-card" id="cardZkeco" data-step="zkeco">
+      <div class="step-head">
+        <div>
+          <h2>2. 考勤机 ZKTeco</h2>
+          <p class="hint" style="margin:6px 0 0">sessionid + csrftoken（original_records 可用）</p>
+        </div>
+        <span class="badge warn" id="badgeZkeco">待配置</span>
+      </div>
+      <div id="zkecoDetail" class="hint"></div>
+
+      <div id="zkecoValid" class="valid-banner" style="display:none"></div>
+      <button type="button" class="reconfig-btn" id="btnZkecoReconfig" style="display:none">重新配置考勤机</button>
+
+      <div id="zkecoForms">
+      <p class="hint">登录 oehr-zkeco 后，F12 复制 <code>/iclock/imanager</code> 等请求的 curl（含 <code>-b</code> Cookie）。</p>
+      <label for="zkecoCurlText">curl</label>
+      <textarea id="zkecoCurlText" placeholder="curl 'https://oehr-zkeco-us.igofoex.com/iclock/imanager' -b 'sessionid=…; csrftoken=…'"></textarea>
+      <div class="row"><label><input type="checkbox" id="verifyZkecoCurl" checked /> 保存并校验</label></div>
+      <button type="button" class="secondary" id="btnParseZkecoCurl">解析预览</button>
+      <button type="button" class="primary" id="btnZkecoCurl">保存考勤机凭证</button>
+      <pre id="zkecoParsePreview" class="preview"></pre>
+      </div>
+    </section>
+
+    <div id="status" class="status"></div>
+
+    <div class="enter-bar">
+      <button type="button" class="primary enter" id="btnEnter" disabled>进入考勤核对</button>
+      <p class="enter-hint" id="enterHint">请先完成上述两步并校验通过</p>
+      <p class="enter-hint" style="margin-top:6px">
+        <button type="button" id="btnVerifyAll" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:inherit">重新检测全部</button>
+      </p>
+    </div>
+  </div>
+
+  <script>
+    let qrSessionId = null;
+    let qrPollTimer = null;
+    let authReady = false;
+
+    function esc(s) {
+      return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    }
+
+    async function parseApi(res) {
+      const json = await res.json().catch(() => ({}));
+      return { ok: res.ok, json };
+    }
+
+    function showStatus(kind, html) {
+      const el = document.getElementById("status");
+      el.className = "status " + kind;
+      el.innerHTML = html;
+    }
+
+    function setStepUi(id, state, text, badgeClass) {
+      const el = document.getElementById(id);
+      el.className = "stepper-item " + state;
+      el.querySelector(".state").textContent = text;
+    }
+
+    let portalForceShow = false;
+    let zkecoForceShow = false;
+
+    function setSideForms(side, showForms) {
+      const forms = document.getElementById(side === "portal" ? "portalForms" : "zkecoForms");
+      const valid = document.getElementById(side === "portal" ? "portalValid" : "zkecoValid");
+      const reconfig = document.getElementById(side === "portal" ? "btnPortalReconfig" : "btnZkecoReconfig");
+      if (forms) forms.style.display = showForms ? "block" : "none";
+      if (valid) valid.style.display = showForms ? "none" : "block";
+      if (reconfig) reconfig.style.display = showForms ? "none" : "inline-block";
+    }
+
+    function applyReadiness(data) {
+      const portal = data.portal || {};
+      const zkeco = data.zkeco || {};
+      const cardP = document.getElementById("cardPortal");
+      const cardZ = document.getElementById("cardZkeco");
+      const badgeP = document.getElementById("badgePortal");
+      const badgeZ = document.getElementById("badgeZkeco");
+
+      if (!portal.required) {
+        cardP.style.display = "none";
+        setStepUi("stepPortal", "done", "无需配置");
+      } else if (portal.session_valid) {
+        cardP.classList.add("done");
+        setStepUi("stepPortal", "done", "已验证");
+        badgeP.className = "badge ok";
+        badgeP.textContent = "有效";
+        const pv = document.getElementById("portalValid");
+        pv.textContent = (portal.user_name ? "用户 " + portal.user_name + " · " : "") + (portal.message || "门户凭证有效，无需重新登录");
+        setSideForms("portal", portalForceShow);
+      } else if (portal.needs_relogin) {
+        cardP.classList.remove("done");
+        setStepUi("stepPortal", "err", "已失效");
+        badgeP.className = "badge warn";
+        badgeP.textContent = "需重新登录";
+        document.getElementById("portalDetail").textContent = portal.message || "";
+        portalForceShow = true;
+        setSideForms("portal", true);
+      } else if (!portal.configured) {
+        cardP.classList.remove("done");
+        setStepUi("stepPortal", "warn", "待登录");
+        badgeP.className = "badge warn";
+        badgeP.textContent = "待配置";
+        document.getElementById("portalDetail").textContent = "";
+        setSideForms("portal", true);
+      } else {
+        cardP.classList.remove("done");
+        setStepUi("stepPortal", "warn", "待验证");
+        badgeP.className = "badge warn";
+        badgeP.textContent = "待验证";
+        document.getElementById("portalDetail").textContent = portal.message || "";
+        setSideForms("portal", true);
+      }
+
+      if (!zkeco.required) {
+        cardZ.style.display = "none";
+        setStepUi("stepZkeco", "done", "无需配置");
+      } else if (zkeco.session_valid) {
+        cardZ.classList.add("done");
+        setStepUi("stepZkeco", "done", "已验证");
+        badgeZ.className = "badge ok";
+        badgeZ.textContent = "有效";
+        const zv = document.getElementById("zkecoValid");
+        zv.textContent = (zkeco.message || "考勤机凭证有效，无需重新登录")
+          + (zkeco.session_preview ? " · session " + zkeco.session_preview : "");
+        setSideForms("zkeco", zkecoForceShow);
+      } else if (zkeco.needs_relogin) {
+        cardZ.classList.remove("done");
+        setStepUi("stepZkeco", "err", "已失效");
+        badgeZ.className = "badge warn";
+        badgeZ.textContent = "需重新登录";
+        document.getElementById("zkecoDetail").textContent = zkeco.message || "";
+        zkecoForceShow = true;
+        setSideForms("zkeco", true);
+      } else if (!zkeco.configured) {
+        cardZ.classList.remove("done");
+        setStepUi("stepZkeco", "warn", "待配置");
+        badgeZ.className = "badge warn";
+        badgeZ.textContent = "待配置";
+        document.getElementById("zkecoDetail").textContent = "";
+        setSideForms("zkeco", true);
+      } else {
+        cardZ.classList.remove("done");
+        setStepUi("stepZkeco", "warn", "待验证");
+        badgeZ.className = "badge warn";
+        badgeZ.textContent = "待验证";
+        document.getElementById("zkecoDetail").textContent = zkeco.message || "";
+        setSideForms("zkeco", true);
+      }
+
+      authReady = !!data.can_enter;
+      document.getElementById("btnEnter").disabled = !authReady;
+      if (authReady) {
+        document.getElementById("enterHint").textContent = "鉴权有效，可进入核对";
+      } else if (data.message) {
+        document.getElementById("enterHint").textContent = data.message;
+      } else if ((data.pending_steps || []).length) {
+        document.getElementById("enterHint").textContent =
+          "待处理：" + data.pending_steps.map((s) => s === "portal" ? "门户" : "考勤机").join("、");
+      } else {
+        document.getElementById("enterHint").textContent = "请完成登录配置";
+      }
+    }
+
+    async function refreshReadiness() {
+      const res = await fetch("/api/v1/auth/readiness");
+      const { ok, json } = await parseApi(res);
+      if (!ok) throw new Error(json.detail || "无法读取鉴权状态");
+      const data = json.data || {};
+      applyReadiness(data);
+      return data;
+    }
+
+    async function postJson(url, body) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const { ok, json } = await parseApi(res);
+      if (!ok) throw new Error(json.detail || json.message || res.statusText);
+      return json;
+    }
+
+    document.querySelectorAll("#portalTabs .inner-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#portalTabs .inner-tab").forEach((b) => b.classList.toggle("active", b === btn));
+        ["qr", "curl", "password", "manual"].forEach((p) => {
+          document.getElementById("pane-" + p).classList.toggle("active", btn.dataset.pane === p);
+        });
+      });
+    });
+
+    async function afterPortalSave(msg) {
+      portalForceShow = false;
+      showStatus("ok", esc(msg));
+      const data = await refreshReadiness();
+      if (data.can_enter) {
+        showStatus("ok", "门户已更新且鉴权通过，可进入核对");
+      }
+    }
+
+    async function afterZkecoSave(msg) {
+      zkecoForceShow = false;
+      showStatus("ok", esc(msg));
+      const data = await refreshReadiness();
+      if (data.can_enter) {
+        showStatus("ok", "考勤机已更新且鉴权通过，可进入核对");
+      }
+    }
+
+    document.getElementById("btnPortalReconfig").addEventListener("click", () => {
+      portalForceShow = true;
+      setSideForms("portal", true);
+    });
+    document.getElementById("btnZkecoReconfig").addEventListener("click", () => {
+      zkecoForceShow = true;
+      setSideForms("zkeco", true);
+    });
+
+    document.getElementById("btnParseCurl").addEventListener("click", async () => {
+      const pre = document.getElementById("parsePreview");
+      try {
+        const json = await postJson("/api/v1/otws/auth/parse-curl", {
+          curl: document.getElementById("curlText").value.trim(), verify: false,
+        });
+        const d = json.data || {};
+        const cp = d.cookie_parts || {};
+        pre.style.display = "block";
+        pre.textContent = [
+          "Bearer: " + (d.bearer_preview || "—"),
+          "SESSION: " + (cp.has_session ? "有" : "无") + " | acw_tc: " + (cp.has_acw_tc ? "有" : "无"),
+          d.hints?.length ? "提示: " + d.hints.join("；") : "",
+        ].filter(Boolean).join("\n");
+        showStatus("info", "解析完成");
+      } catch (e) {
+        pre.style.display = "none";
+        showStatus("err", esc(e.message));
+      }
+    });
+
+    document.getElementById("btnCurl").addEventListener("click", async () => {
+      try {
+        const json = await postJson("/api/v1/otws/auth/login-curl", {
+          curl: document.getElementById("curlText").value.trim(),
+          verify: document.getElementById("verifyCurl").checked,
+        });
+        await afterPortalSave(json.data?.message || "门户凭证已保存");
+      } catch (e) { showStatus("err", esc(e.message)); }
+    });
+
+    document.getElementById("btnPwd").addEventListener("click", async () => {
+      try {
+        const json = await postJson("/api/v1/otws/auth/login", {
+          username: document.getElementById("username").value.trim(),
+          password: document.getElementById("password").value,
+          verify: document.getElementById("verifyPwd").checked,
+        });
+        await afterPortalSave(json.data?.message || "门户凭证已保存");
+      } catch (e) { showStatus("err", esc(e.message)); }
+    });
+
+    document.getElementById("btnManual").addEventListener("click", async () => {
+      try {
+        const json = await postJson("/api/v1/otws/auth/save", {
+          bearer_token: document.getElementById("bearer").value.trim(),
+          session_cookie: document.getElementById("cookie").value.trim(),
+          verify: document.getElementById("verifyManual").checked,
+        });
+        await afterPortalSave(json.data?.message || "门户凭证已保存");
+      } catch (e) { showStatus("err", esc(e.message)); }
+    });
+
+    document.getElementById("btnParseZkecoCurl").addEventListener("click", async () => {
+      const pre = document.getElementById("zkecoParsePreview");
+      try {
+        const json = await postJson("/api/v1/zkeco/auth/parse-curl", {
+          curl: document.getElementById("zkecoCurlText").value.trim(), verify: false,
+        });
+        const d = json.data || {};
+        pre.style.display = "block";
+        pre.textContent = [
+          "session: " + (d.session_preview || "—"),
+          "csrf: " + (d.csrf_preview || "—"),
+          "dept: " + (d.dept_ids || "—"),
+          d.hints?.length ? "提示: " + d.hints.join("；") : "",
+        ].filter(Boolean).join("\n");
+        showStatus("info", "解析完成");
+      } catch (e) {
+        pre.style.display = "none";
+        showStatus("err", esc(e.message));
+      }
+    });
+
+    document.getElementById("btnZkecoCurl").addEventListener("click", async () => {
+      try {
+        const json = await postJson("/api/v1/zkeco/auth/login-curl", {
+          curl: document.getElementById("zkecoCurlText").value.trim(),
+          verify: document.getElementById("verifyZkecoCurl").checked,
+        });
+        await afterZkecoSave(json.data?.message || "考勤机凭证已保存");
+      } catch (e) { showStatus("err", esc(e.message)); }
+    });
+
+    document.getElementById("btnVerifyAll").addEventListener("click", async () => {
+      const btn = document.getElementById("btnVerifyAll");
+      btn.disabled = true;
+      try {
+        const json = await postJson("/api/v1/auth/verify-all", {});
+        applyReadiness(json.data || {});
+        showStatus("ok", "全部鉴权通过");
+      } catch (e) {
+        showStatus("err", esc(e.message));
+        await refreshReadiness().catch(() => {});
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("btnEnter").addEventListener("click", async () => {
+      const btn = document.getElementById("btnEnter");
+      btn.disabled = true;
+      try {
+        await postJson("/api/v1/auth/verify-all", {});
+        location.href = "/";
+      } catch (e) {
+        showStatus("err", esc(e.message));
+        await refreshReadiness().catch(() => {});
+        btn.disabled = false;
+      }
+    });
+
+    function stopQrPoll() {
+      if (qrPollTimer) { clearInterval(qrPollTimer); qrPollTimer = null; }
+    }
+
+    function showQrData(d) {
+      const box = document.getElementById("qrBox");
+      const img = document.getElementById("qrImg");
+      const loading = document.getElementById("qrLoading");
+      box.style.display = "block";
+      if (d.qr_image_base64) {
+        loading.style.display = "none";
+        img.style.display = "block";
+        img.src = "data:image/png;base64," + d.qr_image_base64;
+      } else {
+        loading.style.display = "block";
+        img.style.display = "none";
+        loading.textContent = d.message || "加载中…";
+      }
+      document.getElementById("qrStatus").textContent =
+        (d.message || "") + (d.expires_in != null ? " · " + d.expires_in + "s" : "");
+    }
+
+    async function pollQr() {
+      if (!qrSessionId) return;
+      try {
+        const res = await fetch("/api/v1/otws/auth/qr/status/" + encodeURIComponent(qrSessionId));
+        const { ok, json } = await parseApi(res);
+        if (!ok) throw new Error(json.detail || res.statusText);
+        const d = json.data || {};
+        showQrData(d);
+        if (d.status === "success" && d.ready_to_save) {
+          stopQrPoll();
+          document.getElementById("btnQrSave").style.display = "block";
+          document.getElementById("btnQrCancel").style.display = "none";
+          showStatus("ok", "扫码成功，请保存门户凭证");
+        } else if (d.status === "failed" || d.status === "expired") {
+          stopQrPoll();
+          showStatus("err", esc(d.message || d.status));
+          document.getElementById("btnQrStart").disabled = false;
+          document.getElementById("btnQrCancel").style.display = "none";
+        }
+      } catch (e) {
+        stopQrPoll();
+        showStatus("err", esc(e.message));
+        document.getElementById("btnQrStart").disabled = false;
+      }
+    }
+
+    document.getElementById("btnQrStart").addEventListener("click", async () => {
+      const btn = document.getElementById("btnQrStart");
+      btn.disabled = true;
+      document.getElementById("btnQrSave").style.display = "none";
+      document.getElementById("btnQrCancel").style.display = "block";
+      stopQrPoll();
+      qrSessionId = null;
+      showQrData({ status: "starting", message: "正在启动…" });
+      try {
+        const res = await fetch("/api/v1/otws/auth/qr/start", { method: "POST" });
+        const { ok, json } = await parseApi(res);
+        if (!ok) throw new Error(json.detail || json.message);
+        qrSessionId = json.data.session_id;
+        showQrData(json.data);
+        qrPollTimer = setInterval(pollQr, 1200);
+        pollQr();
+      } catch (e) {
+        showStatus("err", esc(e.message));
+        btn.disabled = false;
+        document.getElementById("btnQrCancel").style.display = "none";
+      }
+    });
+
+    document.getElementById("btnQrCancel").addEventListener("click", async () => {
+      stopQrPoll();
+      if (qrSessionId) {
+        try { await fetch("/api/v1/otws/auth/qr/cancel/" + encodeURIComponent(qrSessionId), { method: "POST" }); } catch (_) {}
+      }
+      qrSessionId = null;
+      document.getElementById("qrBox").style.display = "none";
+      document.getElementById("btnQrStart").disabled = false;
+      document.getElementById("btnQrCancel").style.display = "none";
+      document.getElementById("btnQrSave").style.display = "none";
+    });
+
+    document.getElementById("btnQrSave").addEventListener("click", async () => {
+      if (!qrSessionId) return;
+      const btn = document.getElementById("btnQrSave");
+      btn.disabled = true;
+      try {
+        const json = await postJson("/api/v1/otws/auth/qr/complete", {
+          session_id: qrSessionId,
+          verify: document.getElementById("verifyQr").checked,
+        });
+        stopQrPoll();
+        qrSessionId = null;
+        document.getElementById("btnQrStart").disabled = false;
+        document.getElementById("btnQrCancel").style.display = "none";
+        btn.style.display = "none";
+        await afterPortalSave(json.data?.message || "门户凭证已保存");
+      } catch (e) {
+        showStatus("err", esc(e.message));
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    (async function boot() {
+      try {
+        const data = await refreshReadiness();
+        document.getElementById("bootOverlay").style.display = "none";
+        if (data.can_enter) {
+          showStatus("info", "已有凭证且验证通过，正在进入核对页…");
+          location.replace("/");
+          return;
+        }
+        if (data.probed && data.configured && (data.pending_steps || []).length) {
+          showStatus("info", esc(data.message || "部分凭证已失效，请仅重新登录失效项"));
+        }
+      } catch (e) {
+        document.getElementById("bootOverlay").style.display = "none";
+        showStatus("err", esc(e.message || "鉴权检测失败"));
+      }
+    })();
+  </script>
+</body>
+</html>
