@@ -6,6 +6,7 @@ from datetime import date
 from typing import Any
 
 from app.adapters.otws_client import OtwsClient, OtwsClientError
+from app.config import get_settings
 
 
 def parse_disp_day_detail(
@@ -143,19 +144,47 @@ def fetch_worker_dispatch_by_worker_no(
     start_date: date,
     end_date: date,
 ) -> dict[str, Any] | None:
-    """按工号 + 派遣日期区间扫描 pageList（不依赖 worker_id 预解析）。"""
+    """按工号 + 派遣日期区间查 pageList（优先 supplier_employee_number 服务端筛选）。"""
     target_no = (worker_no or "").strip().upper()
     if not target_no:
         return None
 
-    rows = client.fetch_tmp_worker_disp_list(
-        start_date=start_date,
-        end_date=end_date,
-        worker_id_set=[],
-    )
-    for row in rows:
-        if str(row.get("worker_no", "")).strip().upper() == target_no:
-            return parse_disp_worker_row(row)
+    settings = get_settings()
+    use_filter = settings.otws_dispatch_resolve_use_worker_no_filter
+    page_cap = 1 if use_filter else max(1, settings.otws_max_pages)
+    page_size = settings.otws_page_size
+    total: int | None = None
+    page_num = 1
+
+    while page_num <= page_cap:
+        payload = client.fetch_tmp_worker_disp_page(
+            start_date=start_date,
+            end_date=end_date,
+            worker_id_set=[],
+            page_num=page_num,
+            page_size=page_size,
+            supplier_employee_number=target_no if use_filter else "",
+        )
+        data = payload.get("data") or {}
+        batch = data.get("list") or []
+        if not isinstance(batch, list):
+            break
+        for row in batch:
+            if not isinstance(row, dict):
+                continue
+            row_no = str(row.get("worker_no", "")).strip().upper()
+            supplier_no = str(row.get("supplier_employee_number", "")).strip().upper()
+            if row_no == target_no or supplier_no == target_no:
+                return parse_disp_worker_row(row)
+        if total is None:
+            try:
+                total = int(data.get("total") or 0)
+            except (TypeError, ValueError):
+                total = 0
+        if page_num * page_size >= total or len(batch) < page_size:
+            break
+        page_num += 1
+
     return None
 
 

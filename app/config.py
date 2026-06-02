@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     otws_resolve_lookback_max_pages: int = 12
     # 查询区间内未命中时，向前扩展天数再反查 worker_id（如 WE026778 仅历史考勤有记录）
     otws_resolve_lookback_days: int = 90
+    # 派遣 pageList 用 supplier_employee_number 服务端筛工号（1 次请求即可，勿全量翻页）
+    otws_dispatch_resolve_use_worker_no_filter: bool = True
     # 工号→worker_id 内存缓存 TTL（秒），命中后不再请求 OTWS
     otws_identity_memory_ttl_seconds: int = 86400
     # 预览/对比查询结果写入数据库

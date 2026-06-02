@@ -765,9 +765,14 @@ def compare_portal_and_zkeco(
     from app.services.dispatch_check import dispatch_day_for_date
 
     portal_base = settings.otws_base_url
+    otws_dispatch_enabled = (
+        settings.portal_provider.lower() == "otws" and bool(settings.otws_bearer_token)
+    )
     for d in all_dates:
         disp_day = (
-            dispatch_day_for_date(worker_dispatch, d) if dispatch_available else None
+            dispatch_day_for_date(worker_dispatch, d)
+            if otws_dispatch_enabled
+            else None
         )
         zrec = zkeco_by_date.get(d)
         day_row = _compare_one_day(

@@ -322,13 +322,15 @@ class OtwsClient:
         end_date: date,
         max_pages: int | None = None,
     ) -> str | None:
-        """在派遣 pageList 中按工号反查 worker_id。"""
+        """在派遣 pageList 中按工号反查 worker_id（优先 supplier_employee_number 服务端筛选）。"""
         target = worker_no.strip().upper()
         if not target:
             return None
 
         settings = get_settings()
-        page_cap = max(1, max_pages if max_pages is not None else settings.otws_resolve_max_pages)
+        # 带工号筛选时通常 1 页即可；全量扫描才用 otws_resolve_max_pages
+        default_pages = 1 if settings.otws_dispatch_resolve_use_worker_no_filter else settings.otws_resolve_max_pages
+        page_cap = max(1, max_pages if max_pages is not None else default_pages)
         page_size = settings.otws_page_size
         total: int | None = None
         page_num = 1
@@ -339,13 +341,16 @@ class OtwsClient:
                 worker_id_set=[],
                 page_num=page_num,
                 page_size=page_size,
+                supplier_employee_number=target if settings.otws_dispatch_resolve_use_worker_no_filter else "",
             )
             data = payload.get("data") or {}
             batch = data.get("list") or []
             for row in batch:
                 if not isinstance(row, dict):
                     continue
-                if str(row.get("worker_no", "")).strip().upper() == target:
+                row_no = str(row.get("worker_no", "")).strip().upper()
+                supplier_no = str(row.get("supplier_employee_number", "")).strip().upper()
+                if row_no == target or supplier_no == target:
                     wid = str(row.get("worker_id", "")).strip()
                     logger.info(
                         "OTWS dispatch resolved worker_no {} -> worker_id {}",
@@ -380,15 +385,17 @@ class OtwsClient:
     ) -> str | None:
         """
         按工号解析 portal worker_id：
-        查询区间 → 派遣；回溯时优先派遣（页数更少），再限页扫考勤。
+        1. 派遣 pageList + 工号筛选（快）
+        2. 考勤 attendance/page 翻页（慢）
+        3. 回溯区间内重复 1→2
         """
-        wid = self.resolve_worker_id_by_no(
+        wid = self.resolve_worker_id_by_no_from_dispatch(
             worker_no, start_date=start_date, end_date=end_date
         )
         if wid:
             return wid
 
-        wid = self.resolve_worker_id_by_no_from_dispatch(
+        wid = self.resolve_worker_id_by_no(
             worker_no, start_date=start_date, end_date=end_date
         )
         if wid:
@@ -531,6 +538,7 @@ class OtwsClient:
         warehouse_code: str = "",
         wp_code: str = "",
         work_group: str = "",
+        supplier_employee_number: str = "",
     ) -> dict[str, Any]:
         """POST /api/v2/tmp_worker_disp/pageList — 临时工派遣分页。"""
         if not self.bearer_token:
@@ -538,12 +546,13 @@ class OtwsClient:
 
         settings = get_settings()
         page_size = page_size or settings.otws_page_size
+        worker_no_filter = str(supplier_employee_number or "").strip().upper()
         body: dict[str, Any] = {
             "data": {
                 "disp_start_date": start_date.isoformat(),
                 "disp_end_date": end_date.isoformat(),
                 "worker_id_set": worker_id_set or [],
-                "supplier_employee_number": "",
+                "supplier_employee_number": worker_no_filter,
                 "job_status": [],
                 "service_provider_id": "",
                 "hr_supplier_id": "",
@@ -561,10 +570,11 @@ class OtwsClient:
         }
         url = f"{self.base_url}/api/v2/tmp_worker_disp/pageList"
         logger.info(
-            "OTWS tmp_worker_disp/pageList {}..{} workers={} page={}",
+            "OTWS tmp_worker_disp/pageList {}..{} workers={} worker_no={} page={}",
             start_date,
             end_date,
             len(worker_id_set or []),
+            worker_no_filter or "-",
             page_num,
         )
         payload = self._post_json(
@@ -604,6 +614,7 @@ class OtwsClient:
                 warehouse_code=str(filters.get("warehouse_code") or ""),
                 wp_code=str(filters.get("wp_code") or ""),
                 work_group=str(filters.get("work_group") or ""),
+                supplier_employee_number=str(filters.get("supplier_employee_number") or ""),
             )
             data = payload.get("data") or {}
             batch = data.get("list") or []

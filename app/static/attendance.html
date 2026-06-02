@@ -310,6 +310,18 @@
     .dispatch-banner .row span { color: var(--muted); }
     .dispatch-banner .row strong { color: var(--text); }
 
+    .disp-head-chip {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+    .disp-head-chip.confirmed { background: #14532d; color: #86efac; }
+    .disp-head-chip.flag_only { background: #422006; color: #fcd34d; }
+    .disp-head-chip.none { background: #450a0a; color: #fca5a5; }
+    .disp-head-chip.unknown { background: #1e293b; color: var(--muted); }
+
     .dispatch-strip {
       display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
       padding: 10px 14px; margin-bottom: 12px; border-radius: 8px;
@@ -662,6 +674,21 @@
       margin: -6px 0 12px;
       line-height: 1.4;
     }
+    .recheck-time-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .recheck-time-row select {
+      flex: 1;
+      margin-bottom: 0;
+    }
+    .recheck-time-sep {
+      color: var(--muted);
+      font-weight: 600;
+      flex: 0 0 auto;
+    }
 
     .links { margin-top: 12px; font-size: 0.85rem; }
     .links a { color: var(--accent); margin-right: 16px; text-decoration: none; }
@@ -815,8 +842,12 @@
         <input id="recheckDate" class="date-picker" type="text" placeholder="选择补签日期" readonly />
         <p class="recheck-date-hint" id="recheckDateHint"></p>
       </div>
-      <label for="recheckTime">补签时间</label>
-      <input id="recheckTime" type="time" step="60" required />
+      <label>补签时间</label>
+      <div class="recheck-time-row">
+        <select id="recheckHour" aria-label="补签小时"></select>
+        <span class="recheck-time-sep">:</span>
+        <select id="recheckMinute" aria-label="补签分钟"></select>
+      </div>
       <label for="recheckReason">补签原因</label>
       <select id="recheckReason" required></select>
       <label for="recheckRemark">备注（可选）</label>
@@ -1490,6 +1521,58 @@
       );
     }
 
+    let recheckTimeSelectsReady = false;
+
+    const RECHECK_MINUTE_STEP = 10;
+
+    function snapMinuteToStep(minute) {
+      let n = parseInt(minute, 10);
+      if (isNaN(n)) return "00";
+      n = Math.round(n / RECHECK_MINUTE_STEP) * RECHECK_MINUTE_STEP;
+      if (n >= 60) n = 60 - RECHECK_MINUTE_STEP;
+      return String(n).padStart(2, "0");
+    }
+
+    function initRecheckTimeSelects() {
+      if (recheckTimeSelectsReady) return;
+      const hourSel = document.getElementById("recheckHour");
+      const minSel = document.getElementById("recheckMinute");
+      if (!hourSel || !minSel) return;
+      hourSel.innerHTML = "";
+      minSel.innerHTML = "";
+      for (let h = 0; h < 24; h += 1) {
+        const v = String(h).padStart(2, "0");
+        const opt = document.createElement("option");
+        opt.value = v;
+        opt.textContent = `${v} 时`;
+        hourSel.appendChild(opt);
+      }
+      for (let m = 0; m < 60; m += RECHECK_MINUTE_STEP) {
+        const v = String(m).padStart(2, "0");
+        const opt = document.createElement("option");
+        opt.value = v;
+        opt.textContent = `${v} 分`;
+        minSel.appendChild(opt);
+      }
+      recheckTimeSelectsReady = true;
+    }
+
+    function setRecheckTimeSelects(hm) {
+      initRecheckTimeSelects();
+      const match = String(hm || "08:00").match(/^(\d{1,2}):(\d{2})/);
+      const h = match ? String(parseInt(match[1], 10)).padStart(2, "0") : "08";
+      const m = match ? snapMinuteToStep(match[2]) : "00";
+      document.getElementById("recheckHour").value = h;
+      document.getElementById("recheckMinute").value = m;
+    }
+
+    function getRecheckTimeValue() {
+      const h = document.getElementById("recheckHour")?.value;
+      const m = document.getElementById("recheckMinute")?.value;
+      if (!h || !m) return "";
+      return `${h}:${m}`;
+    }
+
     async function loadRecheckReasons(data) {
       const fromData = data?.portal_recheck?.reasons;
       if (Array.isArray(fromData) && fromData.length) return fromData;
@@ -1555,7 +1638,7 @@
       attInput.value = attId;
       attInput.readOnly = !!attId;
       attInput.placeholder = attId ? "" : "无记录时可手动填写或先门户同步";
-      document.getElementById("recheckTime").value = suggestRecheckTime(day, slot);
+      setRecheckTimeSelects(suggestRecheckTime(day, slot));
       document.getElementById("recheckRemark").value = "";
 
       const errEl = document.getElementById("recheckModalError");
@@ -1607,7 +1690,7 @@
       const status = document.getElementById("status");
 
       const attId = document.getElementById("recheckAttendanceId").value.trim();
-      const timeVal = document.getElementById("recheckTime").value;
+      const timeVal = getRecheckTimeValue();
       const reason = document.getElementById("recheckReason").value.trim();
       const remark = document.getElementById("recheckRemark").value.trim();
       const checkInDate = getRecheckCheckInDate();
@@ -1974,6 +2057,11 @@
       htmlEmp += `</div>`;
       html += htmlEmp;
 
+      if (data.dispatch_error) {
+        html += `<div class="dispatch-banner"><strong>派遣查询</strong>`;
+        html += `<div class="row"><span>${esc(data.dispatch_error)}</span></div></div>`;
+      }
+
       for (const day of data.days || []) {
         html += renderCompareDay(day, data);
       }
@@ -2091,7 +2179,41 @@
       return `<div class="day-recheck-actions">${parts.join("")}</div>`;
     }
 
+    function resolveDayDispatch(day, data) {
+      if (day?.dispatch && typeof day.dispatch === "object") return day.dispatch;
+      const wd = String(day?.work_date || "").slice(0, 10);
+      const byDate = data?.dispatch?.by_date;
+      if (wd && byDate && byDate[wd]) return byDate[wd];
+      const otwsOn =
+        data?.dispatch_available === true ||
+        (data?.dispatch && typeof data.dispatch === "object") ||
+        !!data?.dispatch_error;
+      if (otwsOn && wd) {
+        return {
+          work_date: wd,
+          status: "none",
+          label: "未派遣",
+          dispatched: false,
+          dispatch_flag: false,
+        };
+      }
+      return null;
+    }
+
+    function renderDispatchHeadChip(d) {
+      if (!d) return "";
+      const st = d.status || "none";
+      let extra = "";
+      if (d.dispatched && d.work_shift_name) {
+        extra = ` · ${esc(d.work_shift_name)}`;
+      } else if (st === "flag_only" && d.work_shift_name) {
+        extra = ` · ${esc(d.work_shift_name)}`;
+      }
+      return `<span class="disp-head-chip ${esc(st)}">${esc(d.label || "派遣")}${extra}</span>`;
+    }
+
     function renderCompareDay(day, data) {
+      const dispatch = resolveDayDispatch(day, data);
       const st = day.match_status || "ok";
       const issue = day.issue_code || "ok";
       const tagMap = {
@@ -2117,14 +2239,15 @@
       html += `<div class="day-head">`;
       html += `<div class="day-head-left">`;
       html += `<h3>工作日 ${esc(day.work_date)}</h3>`;
+      if (dispatch) html += renderDispatchHeadChip(dispatch);
       html += renderDayRecheckButtons(day, data);
       html += `</div>`;
       html += `<span class="tag ${tagCls}">${tagLabel}</span>`;
       html += `</div>`;
       html += `<div class="day-body">`;
 
-      if (day.dispatch) {
-        html += renderDispatchStrip(day.dispatch);
+      if (dispatch) {
+        html += renderDispatchStrip(dispatch);
       }
 
       const slots = day.punch_slots || day.zkeco?.punch_slots;
@@ -2207,15 +2330,19 @@
       const st = d.status || "none";
       let html = `<div class="dispatch-strip ${esc(st)}">`;
       html += `<span class="disp-badge">${esc(d.label || "派遣")}</span>`;
-      if (d.dispatched || st === "confirmed") {
-        const parts = [];
-        if (d.work_shift_name) parts.push(`<strong>${esc(d.work_shift_name)}</strong>`);
-        if (d.work_type_name) parts.push(`<strong>${esc(d.work_type_name)}</strong>`);
-        if (d.wp_code_name) parts.push(`<strong>${esc(d.wp_code_name)}</strong>`);
-        if (d.work_group_name) parts.push(`<strong>${esc(d.work_group_name)}</strong>`);
-        if (d.hr_supplier_name) parts.push(`<strong>${esc(d.hr_supplier_name)}</strong>`);
-        if (d.pricing_proposal_name) parts.push(`<strong>${esc(d.pricing_proposal_name)}</strong>`);
-        if (d.effective_date) parts.push(`<strong>${esc(d.effective_date)}</strong>`);
+      const parts = [];
+      if (d.work_shift_name) parts.push(`班次 <strong>${esc(d.work_shift_name)}</strong>`);
+      if (d.work_type_name) parts.push(`类型 <strong>${esc(d.work_type_name)}</strong>`);
+      if (d.wp_code_name) parts.push(`<strong>${esc(d.wp_code_name)}</strong>`);
+      if (d.work_group_name) parts.push(`<strong>${esc(d.work_group_name)}</strong>`);
+      if (d.hr_supplier_name) parts.push(`供应商 <strong>${esc(d.hr_supplier_name)}</strong>`);
+      if (d.pricing_proposal_name) parts.push(`<strong>${esc(d.pricing_proposal_name)}</strong>`);
+      if (d.warehouse_name) parts.push(`仓库 <strong>${esc(d.warehouse_name)}</strong>`);
+      if (d.effective_date) parts.push(`生效 <strong>${esc(d.effective_date)}</strong>`);
+      if (d.disp_status_str && d.disp_status_str !== d.label) {
+        parts.push(`<strong>${esc(d.disp_status_str)}</strong>`);
+      }
+      if (parts.length) {
         html += `<span class="disp-meta">${parts.join(" · ")}</span>`;
       }
       html += `</div>`;

@@ -198,6 +198,8 @@ def _compare_one_worker(
             "summary": data.get("summary") or {},
             "portal": _build_worker_portal(days, start_date=start_date, end_date=end_date),
             "days": days,
+            "dispatch": data.get("dispatch"),
+            "dispatch_available": data.get("dispatch_available"),
             "worker_resolve_source": data.get("worker_resolve_source"),
             "dispatch_error": data.get("dispatch_error"),
             "error": None,

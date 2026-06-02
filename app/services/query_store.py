@@ -364,6 +364,8 @@ def batch_worker_to_compare_payload(
         "query_extend_days": batch_payload.get("query_extend_days"),
         "summary": worker.get("summary") or {},
         "days": worker.get("days") or [],
+        "dispatch": worker.get("dispatch"),
+        "dispatch_available": worker.get("dispatch_available"),
         "dispatch_error": worker.get("dispatch_error"),
         "worker_resolve_source": worker.get("worker_resolve_source"),
         "from_batch_cache": True,

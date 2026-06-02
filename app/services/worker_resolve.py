@@ -4,7 +4,7 @@
 优先级（命中即返回）：
   1. 进程内 TTL 缓存
   2. 本地 user_identity_map（ATTENDANCE 工号 ↔ PORTAL worker_id）
-  3. OTWS API（考勤分页 + 回溯天数 + 派遣列表），成功后写回 2 和 1
+  3. OTWS API（派遣工号筛选 → 考勤分页 → 回溯），成功后写回 2 和 1
 
 对比/门户/同步应只经 resolve_portal_worker_id()，不要直接调 OtwsClient.resolve_worker_id。
 """
